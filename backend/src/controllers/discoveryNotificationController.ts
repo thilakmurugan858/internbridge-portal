@@ -83,10 +83,15 @@ export const getNotifications = async (req: AuthRequest, res: Response): Promise
       CommunityNotification.countDocuments({ recipient: req.user.userId, read: false }),
     ]);
 
+    const normalizedNotifications = notifications.map((n: any) => ({
+      ...n,
+      isRead: Boolean(n.read),
+    }));
+
     sendSuccess(
       res,
       {
-        notifications,
+        notifications: normalizedNotifications,
         unreadCount,
       },
       'Notifications retrieved'

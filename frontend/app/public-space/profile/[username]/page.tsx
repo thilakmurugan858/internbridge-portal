@@ -248,6 +248,9 @@ export default function UserCommunityProfilePage() {
                   post={post}
                   currentUserId={currentUser?.id}
                   onPostDeleted={(id) => setPosts(posts.filter((p) => p._id !== id))}
+                  onPostUpdated={(updated) =>
+                    setPosts((prev) => prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p)))
+                  }
                 />
               ))
             )}

@@ -26,8 +26,20 @@ export const NotificationBell: React.FC = () => {
     try {
       const res = await api.getCommunityNotifications();
       if (res.success && res.data) {
-        setNotifications(res.data.slice(0, 8));
-        setUnreadCount(res.data.filter((n: CommunityNotification) => !n.isRead).length);
+        const rawList = Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data.notifications)
+          ? res.data.notifications
+          : [];
+        const normalized = rawList.map((n: any) => ({
+          ...n,
+          isRead: n.isRead !== undefined ? Boolean(n.isRead) : Boolean(n.read),
+        }));
+        setNotifications(normalized.slice(0, 8));
+        const count = typeof res.data.unreadCount === 'number'
+          ? res.data.unreadCount
+          : normalized.filter((n: any) => !n.isRead).length;
+        setUnreadCount(count);
       }
     } catch {}
   };

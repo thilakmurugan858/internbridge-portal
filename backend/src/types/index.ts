@@ -7,6 +7,8 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   username?: string;
+  mustChangePassword?: boolean;
+  sessionId?: string;
 }
 
 export interface AuthRequest extends Request {

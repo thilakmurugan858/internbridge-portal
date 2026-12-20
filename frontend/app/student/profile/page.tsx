@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../../../services/api';
 import { useAuth } from '../../../context/AuthContext';
+import LoginSecuritySection from '../../../components/LoginSecuritySection';
 import {
   User,
   GraduationCap,
@@ -305,6 +306,8 @@ export default function StudentProfilePage() {
           </button>
         </div>
       </form>
+
+      <LoginSecuritySection />
     </div>
   );
 }

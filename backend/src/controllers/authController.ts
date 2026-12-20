@@ -1,11 +1,207 @@
 import { Request, Response } from 'express';
+import { OAuth2Client } from 'google-auth-library';
 import { User } from '../models/User';
 import { StudentProfile } from '../models/StudentProfile';
 import { EmployerProfile } from '../models/EmployerProfile';
 import { Company } from '../models/Company';
 import { AuthService } from '../services/authService';
+import { config } from '../config/env';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { AuthRequest } from '../types';
+import { EnvironmentAuthService } from '../services/environmentAuthService';
+import { LoginOtpChallenge } from '../models/LoginOtpChallenge';
+import { RecoveryCryptoService } from '../services/recoveryCryptoService';
+import { EmailService } from '../services/emailService';
+
+const completeEnvironmentAuthLogin = async (
+  req: Request,
+  res: Response,
+  user: any,
+  authMethod: 'password' | 'google',
+  successMessage: string
+): Promise<void> => {
+  const env = EnvironmentAuthService.extractEnvironment(req);
+  const risk = await EnvironmentAuthService.assessEnvironment(user._id.toString(), env);
+
+  // 1. Mobile login time restriction: 10:00 AM - 1:00 PM IST
+  if (env.deviceType === 'mobile') {
+    const windowCheck = EnvironmentAuthService.isWithinMobileLoginWindow();
+    if (!windowCheck.allowed) {
+      await EnvironmentAuthService.recordLoginActivity({
+        userId: user._id.toString(),
+        email: user.email,
+        authMethod,
+        env,
+        status: 'blocked',
+        failureReason: `Mobile login outside permitted window (${windowCheck.istTimeFormatted})`,
+        verificationStatus: 'not_required',
+        risk,
+      });
+      sendError(
+        res,
+        'Mobile login is only permitted between 10:00 AM and 1:00 PM IST.',
+        403
+      );
+      return;
+    }
+  }
+
+  // 2. Chrome browser requires Email OTP verification
+  if (EnvironmentAuthService.isChromeBrowser(env.browserName)) {
+    // Prevent duplicate pending challenges for simultaneous/duplicate login requests
+    const existingPending = await LoginOtpChallenge.findOne({
+      userId: user._id,
+      deviceFingerprint: risk.deviceFingerprint,
+      status: 'pending',
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (existingPending) {
+      sendSuccess(
+        res,
+        {
+          requiresOtp: true,
+          challengeId: existingPending._id,
+          emailMasked: RecoveryCryptoService.maskEmail(user.email),
+          expiresInSeconds: Math.max(
+            1,
+            Math.floor((existingPending.expiresAt.getTime() - Date.now()) / 1000)
+          ),
+          environment: {
+            browserName: env.browserName,
+            os: env.os,
+            deviceType: env.deviceType,
+            isNewDevice: risk.isNewDevice,
+            isNewBrowser: risk.isNewBrowser,
+            isNewIp: risk.isNewIp,
+          },
+        },
+        'Chrome login requires email OTP verification.'
+      );
+      return;
+    }
+
+    const rawOtp = RecoveryCryptoService.generateOTP();
+    const otpHash = RecoveryCryptoService.hashOTP(rawOtp);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+    const activity = await EnvironmentAuthService.recordLoginActivity({
+      userId: user._id.toString(),
+      email: user.email,
+      authMethod,
+      env,
+      status: 'otp_pending',
+      verificationStatus: 'pending',
+      risk,
+    });
+
+    const challenge = await LoginOtpChallenge.create({
+      userId: user._id,
+      email: user.email,
+      authMethod,
+      otpHash,
+      expiresAt,
+      status: 'pending',
+      deviceFingerprint: risk.deviceFingerprint,
+      browserName: env.browserName,
+      browserVersion: env.browserVersion,
+      os: env.os,
+      deviceType: env.deviceType,
+      deviceModel: env.deviceModel,
+      ipAddress: env.ipAddress,
+      location: env.location,
+      isNewBrowser: risk.isNewBrowser,
+      isNewDevice: risk.isNewDevice,
+      isNewIp: risk.isNewIp,
+      isSuspicious: risk.isSuspicious,
+      loginActivityId: activity._id,
+    });
+
+    await EmailService.sendOTPEmail(user.email, rawOtp, user.name);
+
+    sendSuccess(
+      res,
+      {
+        requiresOtp: true,
+        challengeId: challenge._id,
+        emailMasked: RecoveryCryptoService.maskEmail(user.email),
+        expiresInSeconds: 300,
+        environment: {
+          browserName: env.browserName,
+          os: env.os,
+          deviceType: env.deviceType,
+          isNewDevice: risk.isNewDevice,
+          isNewBrowser: risk.isNewBrowser,
+          isNewIp: risk.isNewIp,
+        },
+      },
+      'Chrome login requires email OTP verification.'
+    );
+    return;
+  }
+
+  // 3. Non-Chrome login: mark device trusted, create session, record activity, issue JWT
+  await EnvironmentAuthService.markDeviceTrusted(
+    user._id.toString(),
+    risk.deviceFingerprint,
+    env
+  );
+  const sessionId = await EnvironmentAuthService.createSession(
+    user._id.toString(),
+    risk.deviceFingerprint,
+    env,
+    true
+  );
+
+  await EnvironmentAuthService.recordLoginActivity({
+    userId: user._id.toString(),
+    email: user.email,
+    authMethod,
+    env,
+    status: 'success',
+    verificationStatus: 'not_required',
+    risk: { ...risk, isTrustedDevice: true },
+    sessionId,
+  });
+
+  const token = AuthService.generateToken({
+    userId: user._id.toString(),
+    email: user.email,
+    role: user.role,
+    username: user.username,
+    mustChangePassword: user.mustChangePassword || false,
+    sessionId,
+  });
+
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+
+  sendSuccess(
+    res,
+    {
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        isVerified: user.isVerified,
+        avatarUrl: user.avatarUrl,
+        mustChangePassword: user.mustChangePassword || false,
+        preferredLanguage: user.preferredLanguage || 'en',
+      },
+      token,
+      sessionId,
+    },
+    successMessage
+  );
+};
+
+const googleClient = new OAuth2Client(config.googleClientId);
 
 export const generateUniqueUsername = async (candidate: string): Promise<string> => {
   let base = candidate
@@ -94,11 +290,17 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       });
     }
 
+    const env = EnvironmentAuthService.extractEnvironment(req);
+    const fp = EnvironmentAuthService.computeDeviceFingerprint(user._id.toString(), env);
+    const sessionId = await EnvironmentAuthService.createSession(user._id.toString(), fp, env, true);
+
     const token = AuthService.generateToken({
       userId: user._id.toString(),
       email: user.email,
       role: user.role,
       username: user.username,
+      mustChangePassword: false,
+      sessionId,
     });
 
     // Set secure HttpOnly cookie
@@ -120,6 +322,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
           role: user.role,
           isVerified: user.isVerified,
           avatarUrl: user.avatarUrl,
+          mustChangePassword: false,
         },
         token,
       },
@@ -141,8 +344,25 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (!user.passwordHash) {
+      sendError(res, 'This account uses Google Sign-In. Please click "Continue with Google" to log in.', 400);
+      return;
+    }
+
     const isMatch = await AuthService.comparePassword(password, user.passwordHash);
     if (!isMatch) {
+      const env = EnvironmentAuthService.extractEnvironment(req);
+      const risk = await EnvironmentAuthService.assessEnvironment(user._id.toString(), env);
+      await EnvironmentAuthService.recordLoginActivity({
+        userId: user._id.toString(),
+        email: user.email,
+        authMethod: 'password',
+        env,
+        status: 'failed',
+        failureReason: 'Invalid password',
+        verificationStatus: 'not_required',
+        risk,
+      });
       sendError(res, 'Invalid email or password.', 401);
       return;
     }
@@ -153,32 +373,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       await user.save();
     }
 
-    const token = AuthService.generateToken({
-      userId: user._id.toString(),
-      email: user.email,
-      role: user.role,
-      username: user.username,
-    });
-
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
-
-    sendSuccess(res, {
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        isVerified: user.isVerified,
-        avatarUrl: user.avatarUrl,
-      },
-      token,
-    }, 'Login successful');
+    await completeEnvironmentAuthLogin(req, res, user, 'password', 'Login successful');
   } catch (error: any) {
     sendError(res, error.message || 'Login failed', 500);
   }
@@ -230,10 +425,155 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
         avatarUrl: user.avatarUrl,
         bio: user.bio,
         location: user.location,
+        mustChangePassword: user.mustChangePassword || false,
       },
       profile: profileData,
     });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to fetch user profile', 500);
+  }
+};
+
+/**
+ * POST /api/auth/google
+ * Verifies Google Identity Services ID token, links or creates account, and issues JWT.
+ */
+export const googleAuth = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { idToken, role, companyName, designation } = req.body as {
+      idToken: string;
+      role?: 'student' | 'employer';
+      companyName?: string;
+      designation?: string;
+    };
+
+    if (!config.googleClientId) {
+      sendError(res, 'Google Sign-In is not configured on the server (missing GOOGLE_CLIENT_ID).', 503);
+      return;
+    }
+
+    let payload;
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken,
+        audience: config.googleClientId.trim(),
+      });
+      payload = ticket.getPayload();
+    } catch (verifyErr: any) {
+      console.error('[GoogleAuth] Token verification failed:', verifyErr?.message || 'Unknown verification error');
+      sendError(res, 'Invalid or expired Google ID token.', 401);
+      return;
+    }
+
+    if (!payload || !payload.sub || !payload.email) {
+      sendError(res, 'Google token is missing required profile claims.', 401);
+      return;
+    }
+
+    if (!payload.email_verified) {
+      sendError(res, 'Your Google email address must be verified before signing in.', 403);
+      return;
+    }
+
+    const email = payload.email.toLowerCase();
+    const googleId = payload.sub;
+    const name = payload.name || email.split('@')[0];
+    const avatarUrl = payload.picture || '';
+
+    // Find existing user by googleId or email
+    let user = await User.findOne({ $or: [{ googleId }, { email }] }).select('+passwordHash');
+
+    if (user) {
+      // Prevent role mismatch / privilege escalation
+      if (role && user.role !== role && user.role !== 'admin') {
+        sendError(
+          res,
+          `An account with this email already exists as a ${user.role}. Please sign in with that role.`,
+          403
+        );
+        return;
+      }
+
+      // Safely link Google provider without overwriting existing passwordHash
+      let needsSave = false;
+      if (!user.googleId) {
+        user.googleId = googleId;
+        needsSave = true;
+      }
+      if (user.authProvider === 'local') {
+        user.authProvider = user.passwordHash ? 'both' : 'google';
+        needsSave = true;
+      }
+      if (!user.isVerified) {
+        user.isVerified = true;
+        needsSave = true;
+      }
+      if (!user.avatarUrl && avatarUrl) {
+        user.avatarUrl = avatarUrl;
+        needsSave = true;
+      }
+      if (!user.username) {
+        user.username = await generateUniqueUsername(email.split('@')[0]);
+        needsSave = true;
+      }
+      if (needsSave) {
+        await user.save();
+      }
+    } else {
+      // Create new account via Google
+      const assignedRole = role === 'employer' ? 'employer' : 'student';
+      const username = await generateUniqueUsername(email.split('@')[0]);
+
+      user = await User.create({
+        name,
+        email,
+        username,
+        authProvider: 'google',
+        googleId,
+        role: assignedRole,
+        isVerified: true,
+        avatarUrl,
+      });
+
+      if (assignedRole === 'student') {
+        await StudentProfile.create({
+          userId: user._id,
+          skills: [],
+          education: [],
+          experience: [],
+        });
+      } else {
+        let company = null;
+        if (companyName) {
+          const slug =
+            companyName
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/(^-|-$)+/g, '') || `company-${Date.now()}`;
+          company = await Company.findOne({ slug });
+          if (!company) {
+            company = await Company.create({
+              name: companyName,
+              slug,
+              description: `${companyName} is an employer partner on InternBridge.`,
+              industry: 'Technology',
+              verified: false,
+            });
+          }
+        }
+
+        await EmployerProfile.create({
+          userId: user._id,
+          companyId: company?._id,
+          designation: designation || 'Hiring Manager',
+          isCompanyAdmin: true,
+          isVerified: false,
+        });
+      }
+    }
+
+    await completeEnvironmentAuthLogin(req, res, user, 'google', 'Google authentication successful');
+  } catch (error: any) {
+    sendError(res, error.message || 'Google authentication failed', 500);
   }
 };

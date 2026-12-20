@@ -12,6 +12,7 @@ import { FriendLimitService } from '../services/friendLimitService';
 import { CommunityNotificationService } from '../services/communityNotificationService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { AuthRequest } from '../types';
+import { config } from '../config/env';
 
 /**
  * Extracts unique hashtags (without #) from string content.
@@ -53,7 +54,11 @@ export const createPost = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    const { content, mediaUrls = [], mediaType = 'text', privacy = 'public' } = req.body;
+    const { content, mediaUrls = [], privacy = 'public' } = req.body;
+    let mediaType = req.body.mediaType || 'text';
+    if (mediaType === 'none') {
+      mediaType = 'text';
+    }
 
     // MANDATORY BUSINESS ENFORCEMENT: Recalculate friend-based posting allowance on backend
     const allowance = await FriendLimitService.getAllowance(req.user.userId);
@@ -61,6 +66,19 @@ export const createPost = async (req: AuthRequest, res: Response): Promise<void>
       sendError(res, allowance.message || 'Daily posting limit reached or no accepted friends found', 403, {
         allowance,
       });
+      return;
+    }
+
+    // Duplicate submission prevention (identical content by same author within 2 minutes)
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+    const existingDuplicate = await Post.findOne({
+      userId: req.user.userId,
+      content: content.trim(),
+      createdAt: { $gte: twoMinutesAgo },
+      status: { $ne: 'deleted' },
+    });
+    if (existingDuplicate) {
+      sendError(res, 'A duplicate post was recently published. Please wait before reposting.', 409);
       return;
     }
 
@@ -135,7 +153,9 @@ export const getFeed = async (req: AuthRequest, res: Response): Promise<void> =>
 
     const tab = (req.query.tab as string) || 'all'; // 'all', 'friends', 'trending', 'recent'
     const hashtag = req.query.hashtag ? String(req.query.hashtag).toLowerCase() : undefined;
-    const authorUsername = req.query.username ? String(req.query.username).toLowerCase() : undefined;
+    const authorUsername = (req.query.authorUsername || req.query.username)
+      ? String(req.query.authorUsername || req.query.username).toLowerCase()
+      : undefined;
     const search = req.query.search ? String(req.query.search).trim() : undefined;
 
     // Get friend IDs of current user
@@ -360,7 +380,23 @@ export const updatePost = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    const { content, privacy, mediaUrls, mediaType } = req.body;
+    // Configured edit window enforcement
+    const editWindowMs = config.postEditWindowHours * 60 * 60 * 1000;
+    const postAgeMs = Date.now() - new Date(post.createdAt).getTime();
+    if (postAgeMs > editWindowMs && req.user.role !== 'admin') {
+      sendError(
+        res,
+        `Post edit window expired. Posts can only be edited within ${config.postEditWindowHours} hours of publishing.`,
+        403
+      );
+      return;
+    }
+
+    const { content, privacy, mediaUrls } = req.body;
+    let mediaType = req.body.mediaType;
+    if (mediaType === 'none') {
+      mediaType = 'text';
+    }
 
     if (content !== undefined) {
       post.content = content;
@@ -411,6 +447,18 @@ export const deletePost = async (req: AuthRequest, res: Response): Promise<void>
     // Strict authorization
     if (post.userId.toString() !== req.user.userId && req.user.role !== 'admin') {
       sendError(res, 'Access denied: You can only delete your own posts', 403);
+      return;
+    }
+
+    // Configured deletion window enforcement
+    const deleteWindowMs = config.postDeleteWindowHours * 60 * 60 * 1000;
+    const postAgeMs = Date.now() - new Date(post.createdAt).getTime();
+    if (deleteWindowMs > 0 && postAgeMs > deleteWindowMs && req.user.role !== 'admin') {
+      sendError(
+        res,
+        `Post deletion window expired. Posts can only be deleted within ${config.postDeleteWindowHours} hours of publishing.`,
+        403
+      );
       return;
     }
 
@@ -632,7 +680,7 @@ export const sharePost = async (req: AuthRequest, res: Response): Promise<void> 
     }
 
     const id = String(req.params.id);
-    const { caption } = req.body;
+    const caption = req.body.caption || req.body.commentary || '';
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       sendError(res, 'Invalid post ID', 400);
@@ -765,6 +813,7 @@ export const reportPost = async (req: AuthRequest, res: Response): Promise<void>
 
     const id = String(req.params.id);
     const { reason, details } = req.body;
+    const normalizedReason = reason === 'misinformation' ? 'false_info' : reason;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       sendError(res, 'Invalid post ID', 400);
@@ -791,7 +840,7 @@ export const reportPost = async (req: AuthRequest, res: Response): Promise<void>
     const report = await PostReport.create({
       postId: post._id,
       reportedBy: req.user.userId,
-      reason,
+      reason: normalizedReason,
       details,
       status: 'pending',
     });

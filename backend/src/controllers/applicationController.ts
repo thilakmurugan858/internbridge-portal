@@ -4,6 +4,7 @@ import { Application } from '../models/Application';
 import { Internship } from '../models/Internship';
 import { Job } from '../models/Job';
 import { StudentProfile } from '../models/StudentProfile';
+import { SubscriptionService } from '../services/subscriptionService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { AuthRequest } from '../types';
 
@@ -53,6 +54,19 @@ export const apply = async (req: AuthRequest, res: Response): Promise<void> => {
     if (new Date() > new Date(opportunity.deadline)) {
       sendError(res, 'The application deadline for this position has passed.', 400);
       return;
+    }
+
+    // Task 3: Enforce monthly internship application quota atomically
+    if (opportunityType === 'internship') {
+      const quotaResult = await SubscriptionService.consumeApplicationQuota(req.user.userId);
+      if (!quotaResult.allowed) {
+        sendError(
+          res,
+          quotaResult.message || 'You have reached your monthly internship application limit.',
+          403
+        );
+        return;
+      }
     }
 
     // If resumeUrl not provided in request, fall back to student's profile resume

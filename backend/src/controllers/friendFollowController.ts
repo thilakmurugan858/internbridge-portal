@@ -202,7 +202,7 @@ export const removeFriend = async (req: AuthRequest, res: Response): Promise<voi
 
 export const getFriendsList = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const rawUserId = req.params.userId || req.user?.userId;
+    const rawUserId = (req.query.userId as string) || req.params.userId || req.user?.userId;
     const userId = Array.isArray(rawUserId) ? rawUserId[0] : rawUserId;
     if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       sendError(res, 'Invalid user ID', 400);

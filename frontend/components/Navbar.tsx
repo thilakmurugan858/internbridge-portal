@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   Briefcase,
   GraduationCap,
@@ -21,9 +22,11 @@ import {
   Compass,
 } from 'lucide-react';
 import { NotificationBell } from './public-space/NotificationBell';
+import { LanguageSelector } from './LanguageSelector';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
+  const { t } = useLanguage();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -90,10 +93,20 @@ export const Navbar: React.FC = () => {
               }`}
             >
               <MessageSquare className="w-4 h-4 text-primary-600" />
-              <span>Public Space</span>
+              <span>{t('nav.publicSpace')}</span>
               <span className="px-1.5 py-0.5 text-[9px] uppercase font-bold tracking-wider bg-primary-100 text-primary-700 rounded-full">
                 Feed
               </span>
+            </Link>
+            <Link
+              href="/subscriptions"
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                pathname?.startsWith('/subscriptions')
+                  ? 'bg-primary-50 text-primary-700 font-semibold'
+                  : 'text-slate-600 hover:text-navy-900 hover:bg-slate-50'
+              }`}
+            >
+              {t('nav.subscriptions')}
             </Link>
           </nav>
 
@@ -298,6 +311,13 @@ export const Navbar: React.FC = () => {
               <MessageSquare className="w-4 h-4" /> Public Space
             </span>
             <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-primary-200">Feed</span>
+          </Link>
+          <Link
+            href="/subscriptions"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block px-3 py-2 rounded-md font-medium text-slate-700 hover:bg-slate-100"
+          >
+            Subscriptions
           </Link>
 
           <div className="border-t border-slate-200 pt-3">

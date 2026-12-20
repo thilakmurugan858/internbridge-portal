@@ -5,7 +5,14 @@ export interface IUser extends Document {
   name: string;
   email: string;
   username: string;
-  passwordHash: string;
+  passwordHash?: string;
+  authProvider: 'local' | 'google' | 'both';
+  googleId?: string;
+  phone?: string;
+  isPhoneVerified: boolean;
+  mustChangePassword: boolean;
+  lastPasswordRecoveryRequestAt?: Date;
+  preferredLanguage: 'en' | 'es' | 'hi' | 'pt' | 'zh-CN' | 'fr';
   role: UserRole;
   isVerified: boolean;
   avatarUrl?: string;
@@ -41,8 +48,17 @@ const UserSchema = new Schema<IUser>(
     },
     passwordHash: {
       type: String,
-      required: [true, 'Password hash is required'],
+      required: false,
       select: false, // Do not return by default in queries
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'google', 'both'],
+      default: 'local',
+    },
+    googleId: {
+      type: String,
+      trim: true,
     },
     role: {
       type: String,
@@ -53,6 +69,26 @@ const UserSchema = new Schema<IUser>(
     isVerified: {
       type: Boolean,
       default: false,
+    },
+    phone: {
+      type: String,
+      trim: true,
+    },
+    isPhoneVerified: {
+      type: Boolean,
+      default: false,
+    },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+    lastPasswordRecoveryRequestAt: {
+      type: Date,
+    },
+    preferredLanguage: {
+      type: String,
+      enum: ['en', 'es', 'hi', 'pt', 'zh-CN', 'fr'],
+      default: 'en',
     },
     avatarUrl: {
       type: String,
@@ -75,6 +111,8 @@ const UserSchema = new Schema<IUser>(
 
 // Indexes
 UserSchema.index({ username: 1 }, { unique: true, sparse: true });
+UserSchema.index({ googleId: 1 }, { unique: true, sparse: true });
+UserSchema.index({ phone: 1 }, { sparse: true });
 UserSchema.index({ role: 1 });
 
 export const User = mongoose.model<IUser>('User', UserSchema);

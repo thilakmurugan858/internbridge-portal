@@ -11,6 +11,7 @@
     "build": "npm run build:backend && npm run build:frontend",
     "test:backend": "npm test --prefix backend",
     "seed": "npm run seed --prefix backend",
+    "verify:db": "npm run verify:db --prefix backend",
     "lint:frontend": "npm run lint --prefix frontend"
   },
   "keywords": [

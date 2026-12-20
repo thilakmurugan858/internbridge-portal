@@ -16,6 +16,13 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const googleAuthSchema = z.object({
+  idToken: z.string().min(10, 'Valid Google ID token is required'),
+  role: z.enum(['student', 'employer']).optional(),
+  companyName: z.string().optional(),
+  designation: z.string().optional(),
+});
+
 export const internshipCreateSchema = z.object({
   title: z.string().min(3, 'Title must be at least 3 characters').max(120),
   category: z.string().min(2, 'Category is required'),
@@ -129,20 +136,19 @@ export const studentProfileUpdateSchema = z.object({
   linkedinUrl: z.string().optional(),
 });
 
-
 // Public Space Schemas
 export const createPostSchema = z.object({
   content: z.string().min(1, 'Post content cannot be empty').max(3000, 'Post content cannot exceed 3000 characters'),
-  mediaUrls: z.array(z.string().url('Invalid media URL')).optional().default([]),
-  mediaType: z.enum(['text', 'image', 'video']).default('text'),
+  mediaUrls: z.array(z.string().min(1)).optional().default([]),
+  mediaType: z.enum(['text', 'image', 'video', 'none']).default('text'),
   privacy: z.enum(['public', 'friends', 'private']).default('public'),
 });
 
 export const updatePostSchema = z.object({
   content: z.string().min(1, 'Post content cannot be empty').max(3000, 'Post content cannot exceed 3000 characters').optional(),
   privacy: z.enum(['public', 'friends', 'private']).optional(),
-  mediaUrls: z.array(z.string().url('Invalid media URL')).optional(),
-  mediaType: z.enum(['text', 'image', 'video']).optional(),
+  mediaUrls: z.array(z.string().min(1)).optional(),
+  mediaType: z.enum(['text', 'image', 'video', 'none']).optional(),
 });
 
 export const addCommentSchema = z.object({
@@ -151,9 +157,61 @@ export const addCommentSchema = z.object({
 
 export const sharePostSchema = z.object({
   caption: z.string().max(500, 'Caption cannot exceed 500 characters').optional(),
+  commentary: z.string().max(500, 'Commentary cannot exceed 500 characters').optional(),
 });
 
 export const postReportSchema = z.object({
-  reason: z.enum(['inappropriate', 'spam', 'harassment', 'hate_speech', 'false_info', 'other']),
+  reason: z.enum(['inappropriate', 'spam', 'harassment', 'hate_speech', 'false_info', 'misinformation', 'other']),
   details: z.string().max(1000).optional(),
 });
+
+// -------------------------------------------------------------
+// TASK 2: ACCOUNT RECOVERY & PASSWORD CHANGE SCHEMAS
+// -------------------------------------------------------------
+export const forgotPasswordRequestOtpSchema = z.object({
+  method: z.enum(['email', 'mobile'], {
+    errorMap: () => ({ message: "Method must be either 'email' or 'mobile'" }),
+  }),
+  identifier: z
+    .string()
+    .min(3, 'Identifier is required')
+    .max(100, 'Identifier is too long')
+    .trim(),
+});
+
+export const forgotPasswordVerifyOtpSchema = z.object({
+  challengeId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+  otp: z
+    .string()
+    .length(6, 'Verification code must be exactly 6 digits')
+    .regex(/^\d{6}$/, 'Verification code must contain digits only'),
+});
+
+export const forgotPasswordResendOtpSchema = z.object({
+  challengeId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid challenge ID format'),
+});
+
+export const forgotPasswordCompleteResetSchema = z.object({
+  resetToken: z
+    .string()
+    .min(32, 'Invalid reset token format')
+    .max(128, 'Invalid reset token format'),
+});
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Current password is required'),
+    newPassword: z
+      .string()
+      .min(8, 'New password must be at least 8 characters long')
+      .max(128, 'New password cannot exceed 128 characters')
+      .regex(/[A-Z]/, 'New password must include at least one uppercase letter')
+      .regex(/[a-z]/, 'New password must include at least one lowercase letter')
+      .regex(/[0-9]/, 'New password must include at least one number')
+      .regex(/[^A-Za-z0-9]/, 'New password must include at least one special character'),
+    confirmPassword: z.string().min(1, 'Confirm password is required'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'New password and confirmation password do not match',
+    path: ['confirmPassword'],
+  });

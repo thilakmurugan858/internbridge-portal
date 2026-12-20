@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { config } from './config/env';
+import { getDBConnectionInfo } from './config/db';
 import { apiLimiter } from './middleware/rateLimiter';
 import { errorHandler } from './middleware/errorHandler';
 import { sendSuccess, sendError } from './utils/apiResponse';
@@ -18,6 +19,9 @@ import savedOpportunityRoutes from './routes/savedOpportunityRoutes';
 import reportRoutes from './routes/reportRoutes';
 import adminRoutes from './routes/adminRoutes';
 import publicSpaceRoutes from './routes/publicSpaceRoutes';
+import subscriptionRoutes from './routes/subscriptionRoutes';
+import resumeBuilderRoutes from './routes/resumeBuilderRoutes';
+import languageRoutes from './routes/languageRoutes';
 
 export const createApp = () => {
   const app = express();
@@ -41,8 +45,15 @@ export const createApp = () => {
     })
   );
 
-  // Body and Cookie Parsers
-  app.use(express.json({ limit: '5mb' }));
+  // Body and Cookie Parsers (preserve rawBody Buffer for Razorpay webhook signature verification)
+  app.use(
+    express.json({
+      limit: '5mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
   app.use(cookieParser());
 
@@ -56,6 +67,7 @@ export const createApp = () => {
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       service: 'InternBridge API',
+      database: getDBConnectionInfo(),
     });
   });
 
@@ -70,6 +82,9 @@ export const createApp = () => {
   app.use('/api/reports', reportRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/public-space', publicSpaceRoutes);
+  app.use('/api/subscriptions', subscriptionRoutes);
+  app.use('/api/resume-builder', resumeBuilderRoutes);
+  app.use('/api/language', languageRoutes);
 
   // 404 Route Handler
   app.use('*', (req: Request, res: Response) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import { api } from '../../services/api';
 import { PostingAllowance, Post, PostPrivacy, MediaType } from '../../types';
@@ -17,6 +17,7 @@ import {
   Hash,
   AtSign,
   UserPlus,
+  UploadCloud,
 } from 'lucide-react';
 
 interface CreatePostCardProps {
@@ -40,8 +41,53 @@ export const CreatePostCard: React.FC<CreatePostCardProps> = ({
   const [showMediaInput, setShowMediaInput] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canPost = allowance?.allowed ?? false;
+
+  // Handle local file uploads (Photos & Videos)
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const isVideo = file.type.startsWith('video/');
+    const isImage = file.type.startsWith('image/');
+
+    if (!isVideo && !isImage) {
+      setErrorMessage('Please select a valid image (PNG/JPEG/WebP) or video (MP4/WebM) file.');
+      return;
+    }
+
+    if (isVideo && file.size > 15 * 1024 * 1024) {
+      setErrorMessage('Video size cannot exceed 15MB.');
+      return;
+    }
+
+    if (isImage && file.size > 5 * 1024 * 1024) {
+      setErrorMessage('Image size cannot exceed 5MB.');
+      return;
+    }
+
+    if (isVideo && mediaUrls.length >= 1) {
+      setErrorMessage('Only 1 video can be attached per post.');
+      return;
+    }
+
+    if (isImage && mediaUrls.length >= 4) {
+      setErrorMessage('Maximum 4 images allowed per post.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      setMediaType(isVideo ? 'video' : 'image');
+      setMediaUrls((prev) => [...prev, result]);
+      setErrorMessage('');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   // Extract preview tags & mentions
   const hashtags = Array.from(new Set(content.match(/#([a-zA-Z0-9_]+)/g) || []));
@@ -309,7 +355,28 @@ export const CreatePostCard: React.FC<CreatePostCardProps> = ({
         {/* Action Toolbar */}
         <div className="flex items-center justify-between pt-2 border-t border-slate-100">
           <div className="flex items-center gap-1 sm:gap-2">
-            {/* Add Photo */}
+            {/* Hidden File Input */}
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileUpload}
+              accept="image/*,video/*"
+              className="hidden"
+            />
+
+            {/* Direct Upload Button */}
+            <button
+              type="button"
+              disabled={!canPost}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-primary-600 hover:bg-slate-100 transition disabled:opacity-40"
+              title="Upload image or video from device"
+            >
+              <UploadCloud className="w-4 h-4 text-primary-600" />
+              <span className="hidden sm:inline">Upload</span>
+            </button>
+
+            {/* Add Photo URL */}
             <button
               type="button"
               disabled={!canPost}
@@ -318,12 +385,13 @@ export const CreatePostCard: React.FC<CreatePostCardProps> = ({
                 setShowMediaInput(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-primary-600 hover:bg-slate-100 transition disabled:opacity-40"
+              title="Attach image link"
             >
               <ImageIcon className="w-4 h-4 text-emerald-600" />
-              <span className="hidden sm:inline">Photo</span>
+              <span className="hidden sm:inline">Photo URL</span>
             </button>
 
-            {/* Add Video */}
+            {/* Add Video URL */}
             <button
               type="button"
               disabled={!canPost}
@@ -332,9 +400,10 @@ export const CreatePostCard: React.FC<CreatePostCardProps> = ({
                 setShowMediaInput(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-primary-600 hover:bg-slate-100 transition disabled:opacity-40"
+              title="Attach video link"
             >
               <Video className="w-4 h-4 text-blue-600" />
-              <span className="hidden sm:inline">Video</span>
+              <span className="hidden sm:inline">Video URL</span>
             </button>
           </div>
 

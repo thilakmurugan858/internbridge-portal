@@ -30,7 +30,16 @@ export default function NotificationsPage() {
     try {
       const res = await api.getCommunityNotifications();
       if (res.success && res.data) {
-        setNotifications(res.data);
+        const rawList = Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data.notifications)
+          ? res.data.notifications
+          : [];
+        const normalized = rawList.map((n: any) => ({
+          ...n,
+          isRead: n.isRead !== undefined ? Boolean(n.isRead) : Boolean(n.read),
+        }));
+        setNotifications(normalized);
       }
     } finally {
       setLoading(false);

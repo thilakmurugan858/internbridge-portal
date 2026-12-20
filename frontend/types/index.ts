@@ -7,6 +7,7 @@ export interface User {
   username?: string;
   role: UserRole;
   isVerified: boolean;
+  mustChangePassword?: boolean;
   avatarUrl?: string;
   bio?: string;
   location?: string;
@@ -141,6 +142,7 @@ export interface Post {
   sharesCount: number;
   viewsCount: number;
   status: 'active' | 'flagged' | 'deleted';
+  isEdited?: boolean;
   createdAt: string;
   updatedAt: string;
   isLiked?: boolean;
@@ -188,6 +190,7 @@ export interface CommunityNotification {
   postContentSnippet?: string;
   relationshipId?: string;
   isRead: boolean;
+  read?: boolean;
   createdAt: string;
 }
 

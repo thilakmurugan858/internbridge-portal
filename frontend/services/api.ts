@@ -39,9 +39,16 @@ class ApiClient {
 
       return json;
     } catch (error: any) {
+      const isConnectionError =
+        error.message === 'Failed to fetch' ||
+        error.name === 'TypeError' ||
+        error.message?.includes('NetworkError');
+
       return {
         success: false,
-        message: error.message || 'Network error or backend unavailable',
+        message: isConnectionError
+          ? 'Cannot connect to server. Please ensure the backend server is running on port 5000 (npm run dev:backend).'
+          : error.message || 'Network error or backend unavailable',
       };
     }
   }
@@ -61,12 +68,242 @@ class ApiClient {
     });
   }
 
+  async verifyLoginOtp(challengeId: string, otp: string) {
+    return this.request('/auth/login/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, otp }),
+    });
+  }
+
+  async resendLoginOtp(challengeId: string) {
+    return this.request('/auth/login/resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId }),
+    });
+  }
+
+  async getLoginHistory() {
+    return this.request('/auth/login-history');
+  }
+
+  async getActiveSessions() {
+    return this.request('/auth/sessions');
+  }
+
+  async revokeSession(sessionId: string) {
+    return this.request(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async revokeOtherSessions() {
+    return this.request('/auth/sessions/revoke-others', {
+      method: 'POST',
+    });
+  }
+
+  async googleAuth(data: {
+    idToken: string;
+    role?: 'student' | 'employer';
+    companyName?: string;
+    designation?: string;
+  }) {
+    return this.request('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async logout() {
     return this.request('/auth/logout', { method: 'POST' });
   }
 
   async getMe() {
     return this.request('/auth/me');
+  }
+
+  // Task 2: Forgot Password & Account Recovery
+  async requestRecoveryOtp(method: 'email' | 'mobile', identifier: string) {
+    return this.request('/auth/forgot-password/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ method, identifier }),
+    });
+  }
+
+  async verifyRecoveryOtp(challengeId: string, otp: string) {
+    return this.request('/auth/forgot-password/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, otp }),
+    });
+  }
+
+  async resendRecoveryOtp(challengeId: string) {
+    return this.request('/auth/forgot-password/resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ challengeId }),
+    });
+  }
+
+  async completePasswordReset(resetToken: string) {
+    return this.request('/auth/forgot-password/complete-reset', {
+      method: 'POST',
+      body: JSON.stringify({ resetToken }),
+    });
+  }
+
+  async changePassword(data: { currentPassword: string; newPassword: string; confirmPassword: string }) {
+    return this.request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Task 3: Subscriptions & Payments
+  async getSubscriptionPlans() {
+    return this.request('/subscriptions/plans');
+  }
+
+  async getCurrentSubscription() {
+    return this.request('/subscriptions/current');
+  }
+
+  async getSubscriptionQuota() {
+    return this.request('/subscriptions/quota');
+  }
+
+  async getSubscriptionHistory() {
+    return this.request('/subscriptions/history');
+  }
+
+  async getPaymentHistory() {
+    return this.request('/subscriptions/payments');
+  }
+
+  async getInvoices() {
+    return this.request('/subscriptions/invoices');
+  }
+
+  async initiateSubscriptionCheckout(plan: string, actionType: 'PURCHASE' | 'UPGRADE' | 'RENEW' = 'PURCHASE') {
+    return this.request('/subscriptions/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ plan, actionType }),
+    });
+  }
+
+  async verifySubscriptionPayment(data: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }) {
+    return this.request('/subscriptions/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async scheduleSubscriptionDowngrade(plan: string) {
+    return this.request('/subscriptions/downgrade', {
+      method: 'POST',
+      body: JSON.stringify({ plan }),
+    });
+  }
+
+  async cancelSubscription() {
+    return this.request('/subscriptions/cancel', {
+      method: 'POST',
+    });
+  }
+
+  // Task 4: Premium Resume Builder
+  async getResumeEligibility() {
+    return this.request('/resume-builder/eligibility');
+  }
+
+  async getResumeDraft() {
+    return this.request('/resume-builder/draft');
+  }
+
+  async saveResumeDraft(data: any) {
+    return this.request('/resume-builder/draft', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async requestResumeOtp() {
+    return this.request('/resume-builder/request-otp', {
+      method: 'POST',
+    });
+  }
+
+  async verifyResumeOtp(requestId: string, otp: string) {
+    return this.request('/resume-builder/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ requestId, otp }),
+    });
+  }
+
+  async createResumeOrder(requestId: string) {
+    return this.request('/resume-builder/create-order', {
+      method: 'POST',
+      body: JSON.stringify({ requestId }),
+    });
+  }
+
+  async verifyResumePayment(data: {
+    requestId: string;
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+    versionName?: string;
+  }) {
+    return this.request('/resume-builder/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getResumeHistory() {
+    return this.request('/resume-builder/history');
+  }
+
+  async setDefaultResumeVersion(versionId: string) {
+    return this.request(`/resume-builder/versions/${versionId}/default`, {
+      method: 'PATCH',
+    });
+  }
+
+  async deleteResumeVersion(versionId: string) {
+    return this.request(`/resume-builder/versions/${versionId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Task 5: Multilingual & French OTP
+  async getSupportedLanguages() {
+    return this.request('/language/supported');
+  }
+
+  async getLanguagePreference() {
+    return this.request('/language/preference');
+  }
+
+  async requestLanguageChange(language: string) {
+    return this.request('/language/change', {
+      method: 'POST',
+      body: JSON.stringify({ language }),
+    });
+  }
+
+  async verifyFrenchOtp(requestId: string, otp: string) {
+    return this.request('/language/french/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ requestId, otp }),
+    });
+  }
+
+  async getLanguageHistory() {
+    return this.request('/language/history');
   }
 
   // Internships
@@ -316,7 +553,7 @@ class ApiClient {
   async sharePost(postId: string, commentary?: string) {
     return this.request(`/public-space/posts/${postId}/share`, {
       method: 'POST',
-      body: JSON.stringify({ commentary }),
+      body: JSON.stringify({ commentary, caption: commentary }),
     });
   }
 

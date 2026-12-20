@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { InternshipCard } from '../components/InternshipCard';
 import { Internship, Company } from '../types';
 import {
@@ -23,8 +24,240 @@ import {
   CheckCircle,
 } from 'lucide-react';
 
+const DEFAULT_FEATURED_INTERNSHIPS: Internship[] = [
+  {
+    _id: 'featured-int-1',
+    title: 'Frontend Software Engineer Intern',
+    employerId: 'default-emp-1',
+    companyId: {
+      _id: 'comp-1',
+      name: 'Razorpay Technologies',
+      slug: 'razorpay',
+      description: 'Leading fintech and payment gateway ecosystem in India',
+      industry: 'Fintech / Technology',
+      verified: true,
+      headquarters: 'Bangalore, Karnataka',
+      logoUrl: '',
+    },
+    companyName: 'Razorpay Technologies',
+    category: 'Software Engineering',
+    location: 'Bangalore (Remote Available)',
+    workMode: 'remote',
+    durationWeeks: 12,
+    stipend: {
+      amount: 35000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 3,
+    description: 'Work with our core checkout team building high-performance React and TypeScript applications.',
+    responsibilities: ['Build interactive user interfaces', 'Collaborate with UX designers', 'Write unit and integration tests'],
+    skillsRequired: ['React.js', 'TypeScript', 'Next.js', 'Tailwind CSS'],
+    eligibility: ['Pursuing B.Tech/B.E in Computer Science or equivalent', 'Graduating in 2025/2026'],
+    perks: ['Certificate of Completion', 'Letter of Recommendation', 'Flexible Working Hours'],
+    deadline: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Immediately',
+    status: 'active',
+    viewsCount: 342,
+    applicationsCount: 45,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: 'featured-int-2',
+    title: 'Backend & Cloud Systems Intern',
+    employerId: 'default-emp-2',
+    companyId: {
+      _id: 'comp-2',
+      name: 'Swiggy',
+      slug: 'swiggy',
+      description: 'On-demand delivery platform powering millions of daily transactions',
+      industry: 'E-commerce / Logistics',
+      verified: true,
+      headquarters: 'Bangalore, Karnataka',
+      logoUrl: '',
+    },
+    companyName: 'Swiggy',
+    category: 'Software Engineering',
+    location: 'Bangalore, Karnataka',
+    workMode: 'hybrid',
+    durationWeeks: 16,
+    stipend: {
+      amount: 40000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 2,
+    description: 'Design robust microservices and caching layers handling high-concurrency order dispatches.',
+    responsibilities: ['Develop scalable RESTful endpoints', 'Optimize MongoDB database queries', 'Monitor service latencies'],
+    skillsRequired: ['Node.js', 'Express.js', 'MongoDB', 'Redis', 'Docker'],
+    eligibility: ['Strong foundation in Data Structures and Algorithms', 'Hands-on experience with Node.js'],
+    perks: ['Pre-Placement Offer (PPO) potential', 'Free Food & Snacks', 'Mentorship from Principal Engineers'],
+    deadline: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Within 2 Weeks',
+    status: 'active',
+    viewsCount: 512,
+    applicationsCount: 78,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: 'featured-int-3',
+    title: 'Product Design & UI/UX Intern',
+    employerId: 'default-emp-3',
+    companyId: {
+      _id: 'comp-3',
+      name: 'CRED',
+      slug: 'cred',
+      description: 'Members-only club that rewards individuals for their financial trustworthiness',
+      industry: 'Fintech / Design',
+      verified: true,
+      headquarters: 'Bangalore, Karnataka',
+      logoUrl: '',
+    },
+    companyName: 'CRED',
+    category: 'Design & Frontend',
+    location: 'Bangalore, Karnataka',
+    workMode: 'in_office',
+    durationWeeks: 12,
+    stipend: {
+      amount: 32000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 2,
+    description: 'Craft world-class mobile experiences, micro-interactions, and visual design systems.',
+    responsibilities: ['Create wireframes, user journeys, and prototypes', 'Conduct user usability tests', 'Collaborate with engineering'],
+    skillsRequired: ['Figma', 'UI/UX Design', 'Design Systems', 'Prototyping'],
+    eligibility: ['Design portfolio demonstrating clean typography and layout skills'],
+    perks: ['MacBook Pro provided', 'Mentorship from Design Leaders', 'Certificate'],
+    deadline: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Immediately',
+    status: 'active',
+    viewsCount: 420,
+    applicationsCount: 62,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: 'featured-int-4',
+    title: 'Machine Learning & GenAI Intern',
+    employerId: 'default-emp-4',
+    companyId: {
+      _id: 'comp-4',
+      name: 'InMobi AI Labs',
+      slug: 'inmobi',
+      description: 'Global advertising technology and mobile content platform',
+      industry: 'Artificial Intelligence',
+      verified: true,
+      headquarters: 'Bangalore, Karnataka',
+      logoUrl: '',
+    },
+    companyName: 'InMobi AI Labs',
+    category: 'Data Science & AI',
+    location: 'Hyderabad, Telangana',
+    workMode: 'remote',
+    durationWeeks: 20,
+    stipend: {
+      amount: 45000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 2,
+    description: 'Fine-tune transformer models and build generative AI evaluation benchmarks.',
+    responsibilities: ['Train and evaluate ML models', 'Data preprocessing and pipeline automation', 'Experiment with LLM prompting and embeddings'],
+    skillsRequired: ['Python', 'PyTorch', 'Transformers', 'HuggingFace', 'SQL'],
+    eligibility: ['Prior coursework or projects in Machine Learning and Natural Language Processing'],
+    perks: ['Certificate', 'Letter of Recommendation', 'Compute Credits / Cloud GPU access'],
+    deadline: new Date(Date.now() + 35 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Immediately',
+    status: 'active',
+    viewsCount: 680,
+    applicationsCount: 110,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: 'featured-int-5',
+    title: 'DevOps & Site Reliability Intern',
+    employerId: 'default-emp-5',
+    companyId: {
+      _id: 'comp-5',
+      name: 'Postman Labs',
+      slug: 'postman',
+      description: 'API platform used by over 30 million developers across the world',
+      industry: 'Developer Tools',
+      verified: true,
+      headquarters: 'Bangalore, Karnataka',
+      logoUrl: '',
+    },
+    companyName: 'Postman Labs',
+    category: 'DevOps & Cloud',
+    location: 'Remote',
+    workMode: 'remote',
+    durationWeeks: 12,
+    stipend: {
+      amount: 35000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 1,
+    description: 'Automate deployment pipelines and manage cloud infrastructure on AWS and Kubernetes.',
+    responsibilities: ['Build CI/CD pipelines with GitHub Actions', 'Write Dockerfiles and Helm charts', 'Monitor application health with Prometheus'],
+    skillsRequired: ['Docker', 'Kubernetes', 'Linux', 'AWS', 'GitHub Actions'],
+    eligibility: ['Understanding of networking, Linux CLI, and containerization concepts'],
+    perks: ['100% Remote', 'Flexible hours', 'Wellness stipend'],
+    deadline: new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Immediately',
+    status: 'active',
+    viewsCount: 290,
+    applicationsCount: 38,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: 'featured-int-6',
+    title: 'Associate Product Manager Intern',
+    employerId: 'default-emp-6',
+    companyId: {
+      _id: 'comp-6',
+      name: 'Zomato',
+      slug: 'zomato',
+      description: 'Connecting millions of food enthusiasts with top restaurants',
+      industry: 'Foodtech / Consumer Tech',
+      verified: true,
+      headquarters: 'Gurgaon, Haryana',
+      logoUrl: '',
+    },
+    companyName: 'Zomato',
+    category: 'Product & Operations',
+    location: 'Gurgaon, Haryana',
+    workMode: 'hybrid',
+    durationWeeks: 16,
+    stipend: {
+      amount: 30000,
+      currency: 'INR',
+      type: 'fixed',
+      period: 'month',
+    },
+    openings: 2,
+    description: 'Analyze consumer ordering behavior, define product specs, and drive feature launches.',
+    responsibilities: ['Write PRDs and feature specifications', 'Analyze user drop-off funnels using SQL', 'Coordinate cross-functional releases'],
+    skillsRequired: ['Product Analytics', 'SQL', 'User Research', 'A/B Testing'],
+    eligibility: ['Strong analytical thinking and written communication skills'],
+    perks: ['High PPO conversion track record', 'Daily meals and travel allowance'],
+    deadline: new Date(Date.now() + 22 * 24 * 60 * 60 * 1000).toISOString(),
+    startDate: 'Within 2 Weeks',
+    status: 'active',
+    viewsCount: 395,
+    applicationsCount: 54,
+    createdAt: new Date().toISOString(),
+  },
+];
+
 export default function HomePage() {
   const router = useRouter();
+  const { user, isLoading: authLoading } = useAuth();
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchLocation, setSearchLocation] = useState('');
   const [featuredInternships, setFeaturedInternships] = useState<Internship[]>([]);
@@ -41,8 +274,10 @@ export default function HomePage() {
           api.getCompanies({ limit: 4 }),
         ]);
 
-        if (featuredRes.success && featuredRes.data) {
+        if (featuredRes.success && Array.isArray(featuredRes.data) && featuredRes.data.length > 0) {
           setFeaturedInternships(featuredRes.data);
+        } else {
+          setFeaturedInternships(DEFAULT_FEATURED_INTERNSHIPS);
         }
         if (categoriesRes.success && categoriesRes.data) {
           setCategories(categoriesRes.data);
@@ -245,7 +480,7 @@ export default function HomePage() {
         ) : (
           <div className="text-center py-12 bg-white rounded-2xl border border-dashed border-slate-300">
             <p className="text-slate-500 text-sm">
-              Connect to MongoDB and run seed data to explore featured opportunities!
+              No featured opportunities found right now. Check back soon or browse all openings!
             </p>
           </div>
         )}
@@ -341,7 +576,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Dual CTA Section for Student & Employer */}
+      {/* Dual CTA Section for Student & Employer (logged-out visitors only) */}
+      {!authLoading && !user && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-gradient-to-br from-primary-900 to-navy-900 rounded-3xl p-8 sm:p-10 text-white flex flex-col justify-between">
@@ -391,6 +627,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

@@ -18,35 +18,53 @@ import { Follow } from '../models/Follow';
 import { CommunityNotification } from '../models/CommunityNotification';
 import { AuthService } from '../services/authService';
 
-export const seedDatabase = async (): Promise<void> => {
-  console.log('[Seed] Starting database seeding with simulated demo data...');
+export const seedDatabase = async (options: { force?: boolean } = {}): Promise<void> => {
+  const { force = false } = options;
+  console.log(`[Seed] Checking database seeding status (force mode: ${force})...`);
 
   // Connect to DB if not connected
   if (mongoose.connection.readyState === 0) {
-    await connectDB();
+    const ok = await connectDB();
+    if (!ok) {
+      console.warn('⚠️ [Seed] Cannot seed: database is offline or not reachable.');
+      return;
+    }
   }
 
-  // Clear existing collections safely
-  await Promise.all([
-    User.deleteMany({}),
-    StudentProfile.deleteMany({}),
-    EmployerProfile.deleteMany({}),
-    Company.deleteMany({}),
-    Internship.deleteMany({}),
-    Job.deleteMany({}),
-    Application.deleteMany({}),
-    Post.deleteMany({}),
-    PostLike.deleteMany({}),
-    PostComment.deleteMany({}),
-    PostShare.deleteMany({}),
-    SavedPost.deleteMany({}),
-    PostReport.deleteMany({}),
-    Friendship.deleteMany({}),
-    Follow.deleteMany({}),
-    CommunityNotification.deleteMany({}),
-  ]);
-
-  console.log('[Seed] Cleared existing records.');
+  // Idempotency check: if not forcing clean, preserve existing users and prevent duplicates
+  if (!force) {
+    const existingDemoUser = await User.findOne({ email: 'student@internbridge.dev' });
+    if (existingDemoUser) {
+      if (!existingDemoUser.phone || !existingDemoUser.isPhoneVerified) {
+        existingDemoUser.phone = '+91 9876543210';
+        existingDemoUser.isPhoneVerified = true;
+        await existingDemoUser.save();
+      }
+      console.log('[Seed] Demo accounts already present. Preserving all existing user data and skipping duplicate seeding.');
+      return;
+    }
+  } else {
+    console.warn('⚠️ [Seed: Force Mode] Clearing collections before re-seeding...');
+    await Promise.all([
+      User.deleteMany({}),
+      StudentProfile.deleteMany({}),
+      EmployerProfile.deleteMany({}),
+      Company.deleteMany({}),
+      Internship.deleteMany({}),
+      Job.deleteMany({}),
+      Application.deleteMany({}),
+      Post.deleteMany({}),
+      PostLike.deleteMany({}),
+      PostComment.deleteMany({}),
+      PostShare.deleteMany({}),
+      SavedPost.deleteMany({}),
+      PostReport.deleteMany({}),
+      Friendship.deleteMany({}),
+      Follow.deleteMany({}),
+      CommunityNotification.deleteMany({}),
+    ]);
+    console.log('[Seed] Cleared existing records.');
+  }
 
   // Create demo users with hashed passwords
   const passwordHash = await AuthService.hashPassword('DemoPassword123!');
@@ -58,6 +76,9 @@ export const seedDatabase = async (): Promise<void> => {
     passwordHash,
     role: 'student',
     isVerified: true,
+    phone: '+91 9876543210',
+    isPhoneVerified: true,
+    mustChangePassword: false,
     bio: 'Pre-final Year Computer Science Student | Aspiring Full Stack Developer',
     location: 'Bengaluru, India',
   });
@@ -69,6 +90,9 @@ export const seedDatabase = async (): Promise<void> => {
     passwordHash,
     role: 'employer',
     isVerified: true,
+    phone: '+91 9876543211',
+    isPhoneVerified: true,
+    mustChangePassword: false,
     bio: 'Head of Talent Acquisition @ Apex Digital Labs | Hiring young tech minds',
     location: 'Bengaluru, India',
   });
@@ -497,7 +521,8 @@ export const seedDatabase = async (): Promise<void> => {
 
 // Allow standalone execution
 if (require.main === module) {
-  seedDatabase()
+  const force = process.argv.includes('--force');
+  seedDatabase({ force })
     .then(() => {
       console.log('[Seed] Standalone execution finished. Exiting.');
       process.exit(0);

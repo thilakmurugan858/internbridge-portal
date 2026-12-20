@@ -112,6 +112,12 @@ export default function PublicSpacePage() {
     fetchAllowance();
   };
 
+  const handlePostUpdated = (updatedPost: Post) => {
+    setPosts((prev) =>
+      prev.map((p) => (p._id === updatedPost._id ? { ...p, ...updatedPost } : p))
+    );
+  };
+
   const handleLoadMore = () => {
     const nextPage = page + 1;
     setPage(nextPage);
@@ -373,6 +379,7 @@ export default function PublicSpacePage() {
                     post={post}
                     currentUserId={user?.id}
                     onPostDeleted={handlePostDeleted}
+                    onPostUpdated={handlePostUpdated}
                     onHashtagClick={(tag) => setSelectedTag(tag)}
                   />
                 ))}

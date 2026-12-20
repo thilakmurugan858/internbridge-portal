@@ -20,12 +20,14 @@ import {
   Send,
   X,
   ExternalLink,
+  Pencil,
 } from 'lucide-react';
 
 interface PostCardProps {
   post: Post;
   currentUserId?: string;
   onPostDeleted?: (postId: string) => void;
+  onPostUpdated?: (updatedPost: Post) => void;
   onHashtagClick?: (tag: string) => void;
 }
 
@@ -33,14 +35,23 @@ export const PostCard: React.FC<PostCardProps> = ({
   post,
   currentUserId,
   onPostDeleted,
+  onPostUpdated,
   onHashtagClick,
 }) => {
+  const [currentPost, setCurrentPost] = useState<Post>(post);
   const [isLiked, setIsLiked] = useState(post.isLiked ?? false);
   const [likesCount, setLikesCount] = useState(post.likesCount || 0);
   const [isSaved, setIsSaved] = useState(post.isSaved ?? false);
   const [sharesCount, setSharesCount] = useState(post.sharesCount || 0);
   const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
   const [viewsCount, setViewsCount] = useState(post.viewsCount || 0);
+
+  // Edit post state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editedContent, setEditedContent] = useState(post.content);
+  const [editedPrivacy, setEditedPrivacy] = useState(post.privacy || 'public');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   // Comments drawer
   const [showComments, setShowComments] = useState(false);
@@ -204,6 +215,44 @@ export const PostCard: React.FC<PostCardProps> = ({
     }
   };
 
+  // Time-window check for editing (within 24 hours of creation)
+  const postAgeHours = (Date.now() - new Date(post.createdAt).getTime()) / (1000 * 60 * 60);
+  const isEditable = postAgeHours <= 24;
+
+  // Handle save edit
+  const handleSaveEdit = async () => {
+    if (!editedContent.trim()) {
+      setEditError('Post content cannot be empty.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      const res = await api.updatePost(post._id, {
+        content: editedContent.trim(),
+        privacy: editedPrivacy,
+      });
+      if (res.success && res.data) {
+        setCurrentPost({
+          ...currentPost,
+          content: res.data.content || editedContent.trim(),
+          privacy: res.data.privacy || editedPrivacy,
+          isEdited: true,
+        });
+        setIsEditing(false);
+        if (onPostUpdated) {
+          onPostUpdated(res.data);
+        }
+      } else {
+        setEditError(res.message || 'Failed to update post.');
+      }
+    } catch (err: any) {
+      setEditError(err.message || 'Failed to communicate with server.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   // Handle delete post
   const handleDeletePost = async () => {
     if (!window.confirm('Are you sure you want to delete this post?')) return;
@@ -283,6 +332,9 @@ export const PostCard: React.FC<PostCardProps> = ({
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
               <span>{formattedDate}</span>
+              {currentPost.isEdited && (
+                <span className="text-[10px] text-slate-400 font-medium italic">(edited)</span>
+              )}
               <span>•</span>
               <div className="flex items-center gap-1">
                 {post.privacy === 'public' && (
@@ -315,17 +367,35 @@ export const PostCard: React.FC<PostCardProps> = ({
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 mt-1 w-44 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-20 text-xs">
+            <div className="absolute right-0 mt-1 w-48 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-20 text-xs">
               {isAuthor ? (
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    handleDeletePost();
-                  }}
-                  className="w-full text-left px-3.5 py-2 text-rose-600 hover:bg-rose-50 flex items-center gap-2"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete Post
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (isEditable) {
+                        setIsEditing(true);
+                        setEditedContent(currentPost.content);
+                        setEditedPrivacy(currentPost.privacy || 'public');
+                      } else {
+                        alert('This post was published over 24 hours ago and can no longer be edited.');
+                      }
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-slate-400" />
+                    {isEditable ? 'Edit Post' : 'Edit (Expired >24h)'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      handleDeletePost();
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Post
+                  </button>
+                </>
               ) : (
                 <button
                   onClick={() => {
@@ -342,10 +412,54 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       </div>
 
-      {/* Post Text Content */}
-      <div className="text-sm text-navy-900 leading-relaxed whitespace-pre-line break-words">
-        {renderFormattedContent(post.content)}
-      </div>
+      {/* Post Text Content / Edit Form */}
+      {isEditing ? (
+        <div className="space-y-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+          <textarea
+            value={editedContent}
+            onChange={(e) => setEditedContent(e.target.value)}
+            rows={3}
+            className="w-full p-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+            placeholder="Edit your post content..."
+          />
+          <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+            <div className="flex items-center gap-1.5 text-slate-600">
+              <span className="font-semibold text-slate-500">Privacy:</span>
+              <select
+                value={editedPrivacy}
+                onChange={(e) => setEditedPrivacy(e.target.value as any)}
+                className="p-1 px-2 bg-white border border-slate-200 rounded-lg text-xs"
+              >
+                <option value="public">Public (Everyone)</option>
+                <option value="friends">Friends Only</option>
+                <option value="private">Only Me</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              {editError && <span className="text-rose-600 text-[11px] font-medium">{editError}</span>}
+              <button
+                type="button"
+                onClick={() => setIsEditing(false)}
+                className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 rounded-lg font-medium transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                disabled={savingEdit}
+                className="px-3.5 py-1.5 bg-primary-600 text-white font-semibold rounded-lg hover:bg-primary-700 transition disabled:opacity-50"
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="text-sm text-navy-900 leading-relaxed whitespace-pre-line break-words">
+          {renderFormattedContent(currentPost.content)}
+        </div>
+      )}
 
       {/* Media Rendering */}
       {post.mediaUrls && post.mediaUrls.length > 0 && (

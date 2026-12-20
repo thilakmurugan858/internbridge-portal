@@ -74,7 +74,7 @@ router.post('/friends/request', authenticate, sendFriendRequest);
 router.post('/friends/request/:id/respond', authenticate, respondFriendRequest);
 router.delete('/friends/request/:targetUserId/cancel', authenticate, cancelFriendRequest);
 router.delete('/friends/:targetUserId', authenticate, removeFriend);
-router.get('/friends', authenticate, getFriendsList);
+router.get('/friends', optionalAuth, getFriendsList);
 router.get('/friends/pending', authenticate, getPendingRequests);
 
 // Follow System & Profiles

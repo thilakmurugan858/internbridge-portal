@@ -4,6 +4,7 @@ import { User } from '../src/models/User';
 import { Friendship } from '../src/models/Friendship';
 import { Post } from '../src/models/Post';
 import { AuthService } from '../src/services/authService';
+import { UserSession } from '../src/models/UserSession';
 
 const app = createApp();
 
@@ -27,10 +28,12 @@ describe('Public Space (Community Engagement) Suite', () => {
       isVerified: true,
     });
     user1Id = u1._id.toString();
+    await UserSession.create({ userId: u1._id, sessionId: 'ps-sess-1', deviceFingerprint: 'ps-fp-1', expiresAt: new Date(Date.now() + 3600000), isRevoked: false });
     user1Token = AuthService.generateToken({
       userId: user1Id,
       email: u1.email,
       role: 'student',
+      sessionId: 'ps-sess-1',
     });
 
     const u2 = await User.create({
@@ -42,10 +45,12 @@ describe('Public Space (Community Engagement) Suite', () => {
       isVerified: true,
     });
     user2Id = u2._id.toString();
+    await UserSession.create({ userId: u2._id, sessionId: 'ps-sess-2', deviceFingerprint: 'ps-fp-2', expiresAt: new Date(Date.now() + 3600000), isRevoked: false });
     user2Token = AuthService.generateToken({
       userId: user2Id,
       email: u2.email,
       role: 'student',
+      sessionId: 'ps-sess-2',
     });
 
     const u3 = await User.create({
@@ -57,10 +62,12 @@ describe('Public Space (Community Engagement) Suite', () => {
       isVerified: true,
     });
     user3Id = u3._id.toString();
+    await UserSession.create({ userId: u3._id, sessionId: 'ps-sess-3', deviceFingerprint: 'ps-fp-3', expiresAt: new Date(Date.now() + 3600000), isRevoked: false });
     user3Token = AuthService.generateToken({
       userId: user3Id,
       email: u3.email,
       role: 'student',
+      sessionId: 'ps-sess-3',
     });
   });
 
