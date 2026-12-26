@@ -26,6 +26,9 @@ import languageRoutes from './routes/languageRoutes';
 export const createApp = () => {
   const app = express();
 
+  // Trust first reverse-proxy hop (Render / Vercel) for accurate client IP rate limiting
+  app.set('trust proxy', 1);
+
   // Security Headers
   app.use(
     helmet({
