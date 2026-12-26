@@ -8,6 +8,7 @@ import { ResumeGenerationRequest } from '../src/models/ResumeGenerationRequest';
 import { RecoveryCryptoService } from '../src/services/recoveryCryptoService';
 import { RazorpayService } from '../src/services/razorpayService';
 import { AuthService } from '../src/services/authService';
+import { UserSession } from '../src/models/UserSession';
 import { addCalendarMonthUTC } from '../src/config/subscriptionPlans';
 
 const app = createApp();
@@ -46,6 +47,7 @@ describe('Task 4: Premium Resume Builder Suite', () => {
       email: freeStudent.email,
       role: 'student',
       username: freeStudent.username,
+      sessionId: 'rb-free-sess-1',
     });
 
     paidStudent = await User.create({
@@ -61,6 +63,7 @@ describe('Task 4: Premium Resume Builder Suite', () => {
       email: paidStudent.email,
       role: 'student',
       username: paidStudent.username,
+      sessionId: 'rb-paid-sess-1',
     });
 
     await Subscription.create({
@@ -78,6 +81,19 @@ describe('Task 4: Premium Resume Builder Suite', () => {
     jest.restoreAllMocks();
     await disconnectDB();
     if (mongoServer) await mongoServer.stop();
+  });
+
+  beforeEach(async () => {
+    await UserSession.findOneAndUpdate(
+      { sessionId: 'rb-free-sess-1' },
+      { $set: { userId: freeStudent._id, sessionId: 'rb-free-sess-1', deviceFingerprint: 'rb-fp-1', expiresAt: new Date(Date.now() + 3600000), isRevoked: false } },
+      { upsert: true, new: true }
+    );
+    await UserSession.findOneAndUpdate(
+      { sessionId: 'rb-paid-sess-1' },
+      { $set: { userId: paidStudent._id, sessionId: 'rb-paid-sess-1', deviceFingerprint: 'rb-fp-2', expiresAt: new Date(Date.now() + 3600000), isRevoked: false } },
+      { upsert: true, new: true }
+    );
   });
 
   it('should reject unauthenticated requests (401)', async () => {

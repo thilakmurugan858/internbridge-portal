@@ -15,6 +15,7 @@ import { Invoice } from '../src/models/Invoice';
 import { SubscriptionService } from '../src/services/subscriptionService';
 import { InvoiceService } from '../src/services/invoiceService';
 import { AuthService } from '../src/services/authService';
+import { UserSession } from '../src/models/UserSession';
 
 const app = createApp();
 let mongoServer: MongoMemoryServer;
@@ -42,7 +43,24 @@ describe('Task 3: Subscription-Based Internship Application System Suite', () =>
       email: studentUser.email,
       role: studentUser.role,
       username: studentUser.username,
+      sessionId: 'sub-test-session-1',
     });
+  });
+
+  beforeEach(async () => {
+    await UserSession.findOneAndUpdate(
+      { sessionId: 'sub-test-session-1' },
+      {
+        $set: {
+          userId: studentUser._id,
+          sessionId: 'sub-test-session-1',
+          deviceFingerprint: 'sub-test-fp',
+          expiresAt: new Date(Date.now() + 3600 * 1000),
+          isRevoked: false,
+        },
+      },
+      { upsert: true, new: true }
+    );
   });
 
   afterAll(async () => {

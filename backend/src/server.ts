@@ -41,7 +41,7 @@ const startServer = async () => {
           console.warn('⚠️  To use persistent cloud storage, set MONGODB_URI in backend/.env to your Atlas URI.');
           console.warn('*'.repeat(80) + '\n');
 
-          const { seedDatabase } = await import('./utils/seedData');
+          const { seedDatabase } = await import('./utils/seedData.js');
           await seedDatabase({ force: false });
         }
       } catch (err: any) {
@@ -54,11 +54,11 @@ const startServer = async () => {
   } else {
     // Persistent database connected (Atlas or Local)
     try {
-      const { Internship } = await import('./models/Internship');
+      const { Internship } = await import('./models/Internship.js');
       const count = await Internship.countDocuments({ status: 'active' });
       if (count === 0) {
         console.log('[MongoDB] Database is empty. Safely populating initial demo data (non-destructive)...');
-        const { seedDatabase } = await import('./utils/seedData');
+        const { seedDatabase } = await import('./utils/seedData.js');
         await seedDatabase({ force: false });
       }
     } catch (err: any) {
