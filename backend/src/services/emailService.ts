@@ -4,6 +4,7 @@ import { config } from '../config/env';
 export interface EmailSendResult {
   success: boolean;
   deliveryStatus: 'success' | 'failed' | 'dev_fallback';
+  provider?: 'smtp' | 'resend' | 'dev_fallback';
   messageId?: string;
   error?: string;
 }
@@ -65,9 +66,9 @@ export class EmailService {
           error: data?.message || `Resend HTTP ${response.status}`,
         };
       }
-      return { success: true, deliveryStatus: 'success', messageId: data?.id };
+      return { success: true, deliveryStatus: 'success', provider: 'resend', messageId: data?.id };
     } catch (err: any) {
-      return { success: false, deliveryStatus: 'failed', error: err.message };
+      return { success: false, deliveryStatus: 'failed', provider: 'resend', error: err.message };
     }
   }
 
@@ -88,7 +89,7 @@ export class EmailService {
             html: params.html,
             attachments: params.attachments,
           });
-          return { success: true, deliveryStatus: 'success', messageId: info.messageId };
+          return { success: true, deliveryStatus: 'success', provider: 'smtp', messageId: info.messageId };
         } catch (error: any) {
           const isTransient = /ETIMEDOUT|ECONNRESET|ESOCKET/i.test(error?.message || '');
           console.error(`[EmailService] SMTP send error (attempt ${attempt}):`, error.message);
@@ -96,7 +97,7 @@ export class EmailService {
             if (process.env.RESEND_API_KEY) {
               return this.sendViaResend(params);
             }
-            return { success: false, deliveryStatus: 'failed', error: error.message };
+            return { success: false, deliveryStatus: 'failed', provider: 'smtp', error: error.message };
           }
         }
       }
@@ -147,6 +148,7 @@ export class EmailService {
       return {
         success: true,
         deliveryStatus: 'dev_fallback',
+        provider: 'dev_fallback',
         messageId: `dev-otp-${Date.now()}`,
       };
     }

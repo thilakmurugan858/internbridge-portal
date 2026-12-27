@@ -214,6 +214,16 @@ export const requestRecoveryOtp = async (req: Request, res: Response): Promise<v
     };
     if (method === 'email') {
       deliveryResult = await EmailService.sendOTPEmail(normalizedIdentifier, rawOtp, user.name);
+      console.log(
+        '[ForgotPassword:EmailDiag]',
+        JSON.stringify({
+          emailServiceCalled: true,
+          provider: (deliveryResult as any).provider || 'unknown',
+          deliveryStatus: deliveryResult.deliveryStatus,
+          messageId: deliveryResult.messageId || null,
+          errorCategory: deliveryResult.error ? EmailService.categorizeError(deliveryResult.error) : null,
+        })
+      );
     } else {
       deliveryResult = await SMSService.sendOTPSMS(normalizedIdentifier, rawOtp);
     }
