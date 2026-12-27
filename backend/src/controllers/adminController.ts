@@ -7,6 +7,7 @@ import { Application } from '../models/Application';
 import { Company } from '../models/Company';
 import { ListingReport } from '../models/ListingReport';
 import { AuditService } from '../services/auditService';
+import { EmailService } from '../services/emailService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { AuthRequest } from '../types';
 
@@ -195,5 +196,48 @@ export const verifyEmployerOrCompany = async (req: AuthRequest, res: Response): 
     sendSuccess(res, company, `Company verification status updated to ${verified}`);
   } catch (error: any) {
     sendError(res, error.message || 'Failed to update company verification status', 500);
+  }
+};
+
+export const getEmailDiagnostics = async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const result = await EmailService.diagnoseConnection();
+    sendSuccess(res, result, 'Email diagnostics completed');
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to run email diagnostics', 500);
+  }
+};
+
+export const sendDiagnosticEmail = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (req.body && (req.body.to || req.body.recipient || req.body.email)) {
+      sendError(res, 'Arbitrary recipient addresses are not permitted for diagnostic emails.', 400);
+      return;
+    }
+
+    const adminUser = await User.findById(req.user?.userId).select('email isVerified name');
+    if (!adminUser || !adminUser.email) {
+      sendError(res, 'Authenticated admin email is missing.', 400);
+      return;
+    }
+
+    if (!adminUser.isVerified) {
+      sendError(res, 'Authenticated admin email must be verified before sending diagnostic emails.', 403);
+      return;
+    }
+
+    const result = await EmailService.sendDiagnosticTestEmail(adminUser.email, adminUser.name);
+    const statusCode = result.category === 'PROVIDER_ACCEPTED' ? 200 : 502;
+    if (statusCode === 200) {
+      sendSuccess(res, result, 'Diagnostic email accepted by provider');
+    } else {
+      res.status(502).json({
+        success: false,
+        message: result.error || 'Diagnostic email submission failed',
+        data: result,
+      });
+    }
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to send diagnostic email', 500);
   }
 };

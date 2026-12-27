@@ -309,4 +309,142 @@ export class EmailService {
       };
     }
   }
+
+  static getSafeDiagnosticMessage(
+    category:
+      | 'CONFIG_MISSING'
+      | 'DNS_FAILURE'
+      | 'CONNECTION_REFUSED'
+      | 'CONNECTION_TIMEOUT'
+      | 'AUTH_FAILURE'
+      | 'SUBMISSION_FAILURE'
+  ): string {
+    switch (category) {
+      case 'CONFIG_MISSING':
+        return 'Email provider credentials are not configured on the server.';
+      case 'DNS_FAILURE':
+        return 'Could not resolve the email server hostname.';
+      case 'CONNECTION_REFUSED':
+        return 'The email server refused the connection.';
+      case 'CONNECTION_TIMEOUT':
+        return 'Connection to the email server timed out.';
+      case 'AUTH_FAILURE':
+        return 'Email server authentication failed. Check configured credentials.';
+      default:
+        return 'Email message submission failed.';
+    }
+  }
+
+  static categorizeError(
+    errorMessage: string = ''
+  ): 'DNS_FAILURE' | 'CONNECTION_REFUSED' | 'CONNECTION_TIMEOUT' | 'AUTH_FAILURE' | 'SUBMISSION_FAILURE' {
+    if (/ENOTFOUND|EAI_AGAIN/i.test(errorMessage)) return 'DNS_FAILURE';
+    if (/ECONNREFUSED/i.test(errorMessage)) return 'CONNECTION_REFUSED';
+    if (/ETIMEDOUT|ESOCKET|timed out/i.test(errorMessage)) return 'CONNECTION_TIMEOUT';
+    if (/535|Invalid login|EAUTH|Authentication failed/i.test(errorMessage)) return 'AUTH_FAILURE';
+    return 'SUBMISSION_FAILURE';
+  }
+
+  static async diagnoseConnection() {
+    const envPresence = {
+      EMAIL_HOST: Boolean(config.email.host),
+      EMAIL_PORT: Boolean(config.email.port),
+      EMAIL_USER: Boolean(config.email.user),
+      EMAIL_PASSWORD: Boolean(config.email.password),
+      EMAIL_FROM: Boolean(config.email.from),
+      RESEND_API_KEY: Boolean(process.env.RESEND_API_KEY),
+    };
+
+    const smtpConfigured = Boolean(config.email.host && config.email.user && config.email.password);
+    const resendConfigured = envPresence.RESEND_API_KEY;
+    const timestamp = new Date().toISOString();
+
+    if (!smtpConfigured && !resendConfigured) {
+      return {
+        smtpConfigured,
+        resendConfigured,
+        envPresence,
+        verified: false,
+        category: 'CONFIG_MISSING' as const,
+        timestamp,
+        error: 'No SMTP or Resend email provider credentials are configured.',
+      };
+    }
+
+    const transporter = this.getTransporter();
+    if (!transporter) {
+      return {
+        smtpConfigured,
+        resendConfigured,
+        envPresence,
+        verified: false,
+        category: 'CONFIG_MISSING' as const,
+        timestamp,
+        error: 'SMTP transporter could not be initialized.',
+      };
+    }
+
+    try {
+      await transporter.verify();
+      return {
+        smtpConfigured,
+        resendConfigured,
+        envPresence,
+        verified: true,
+        category: 'SMTP_VERIFIED' as const,
+        timestamp,
+      };
+    } catch (error: any) {
+      const category = this.categorizeError(error?.message || '');
+      console.error('[EmailService] SMTP verify error:', category);
+      return {
+        smtpConfigured,
+        resendConfigured,
+        envPresence,
+        verified: false,
+        category,
+        timestamp,
+        error: this.getSafeDiagnosticMessage(category),
+      };
+    }
+  }
+
+  static async sendDiagnosticTestEmail(verifiedAdminEmail: string, adminName = 'Admin') {
+    const timestamp = new Date().toISOString();
+    const subject = 'InternBridge Production Email Diagnostic';
+    const html = `
+      <div style="font-family: Arial, sans-serif; padding: 20px;">
+        <h2>InternBridge Email Diagnostic</h2>
+        <p>Hello ${adminName},</p>
+        <p>This is an admin-initiated diagnostic email submitted at ${timestamp}.</p>
+      </div>
+    `;
+
+    const result = await this.dispatchMail({
+      to: verifiedAdminEmail,
+      subject,
+      html,
+    });
+
+    if (result.success) {
+      return {
+        provider: process.env.RESEND_API_KEY && !this.getTransporter() ? 'resend' : 'smtp',
+        deliveryStatus: result.deliveryStatus,
+        messageId: result.messageId || null,
+        category: 'PROVIDER_ACCEPTED' as const,
+        timestamp,
+        note: 'Provider accepted message for delivery; inbox placement is not guaranteed.',
+      };
+    }
+
+    const category = this.categorizeError(result.error || '');
+    return {
+      provider: 'smtp',
+      deliveryStatus: result.deliveryStatus,
+      messageId: null,
+      category,
+      timestamp,
+      error: this.getSafeDiagnosticMessage(category),
+    };
+  }
 }
