@@ -110,22 +110,6 @@ export const requestRecoveryOtp = async (req: Request, res: Response): Promise<v
     }
 
     // Check contact verification status
-    if (method === 'email' && !user.isVerified) {
-      // In development / demo environment, allow if not explicitly marked false
-      if (config.nodeEnv === 'production') {
-        await recordAudit({
-          userId: user._id,
-          eventType: 'RESET_BLOCKED',
-          method,
-          identifierMasked: maskedIdentifier,
-          failureReason: 'Unverified email address',
-          req,
-        });
-
-        sendError(res, 'This email address is not verified for account recovery.', 400);
-        return;
-      }
-    }
 
     if (method === 'mobile' && !user.isPhoneVerified) {
       if (config.nodeEnv === 'production') {
@@ -355,11 +339,35 @@ export const verifyRecoveryOtp = async (req: Request, res: Response): Promise<vo
     const { token, tokenHash } = RecoveryCryptoService.generateResetToken();
     const tokenExpiry = new Date(Date.now() + config.recovery.resetTokenExpiryMinutes * 60 * 1000);
 
-    challenge.status = 'verified';
-    challenge.verifiedAt = new Date();
-    challenge.resetTokenHash = tokenHash;
-    challenge.resetTokenExpiresAt = tokenExpiry;
-    await challenge.save();
+    const updatedChallenge = await PasswordRecoveryChallenge.findOneAndUpdate(
+      { _id: challenge._id, status: 'pending' },
+      {
+        $set: {
+          status: 'verified',
+          verifiedAt: new Date(),
+          resetTokenHash: tokenHash,
+          resetTokenExpiresAt: tokenExpiry,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedChallenge) {
+      sendError(res, 'This verification code has already been used or invalidated.', 400);
+      return;
+    }
+
+    if (challenge.method === 'email') {
+      const verifiedUser = await User.findByIdAndUpdate(
+        challenge.userId,
+        { $set: { isVerified: true } },
+        { new: true }
+      );
+      if (!verifiedUser) {
+        sendError(res, 'Failed to update account verification status.', 500);
+        return;
+      }
+    }
 
     await recordAudit({
       userId: challenge.userId,
