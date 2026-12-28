@@ -140,4 +140,34 @@ describe('Production Email Diagnostics Suite', () => {
     config.email.password = origPass;
     if (origResend !== undefined) process.env.RESEND_API_KEY = origResend;
   });
+
+  it('6. Sends email via Brevo HTTPS API when BREVO_API_KEY is set and handles API failure', async () => {
+    const origBrevo = process.env.BREVO_API_KEY;
+    process.env.BREVO_API_KEY = 'xkeysib-test-mock-key';
+
+    const fetchSpy = jest.spyOn(global, 'fetch' as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ messageId: '<brevo-123@brevo.com>' }),
+    } as any);
+
+    const okRes = await EmailService.sendOTPEmail('user@internbridge.dev', '123456', 'Test User');
+    expect(okRes.success).toBe(true);
+    expect(okRes.provider).toBe('brevo');
+    expect(okRes.messageId).toBe('<brevo-123@brevo.com>');
+
+    fetchSpy.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ message: 'Key not found' }),
+    } as any);
+
+    const failRes = await EmailService.sendOTPEmail('user@internbridge.dev', '123456', 'Test User');
+    expect(failRes.success).toBe(false);
+    expect(failRes.provider).toBe('brevo');
+    expect(failRes.deliveryStatus).toBe('failed');
+
+    fetchSpy.mockRestore();
+    if (origBrevo !== undefined) process.env.BREVO_API_KEY = origBrevo;
+    else delete process.env.BREVO_API_KEY;
+  });
 });

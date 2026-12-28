@@ -118,6 +118,10 @@ export class EmailService {
     html: string;
     attachments?: any[];
   }): Promise<EmailSendResult> {
+    if (process.env.BREVO_API_KEY) {
+      return this.sendViaBrevo(params);
+    }
+
     const transporter = this.getTransporter();
     if (transporter) {
       for (let attempt = 1; attempt <= 2; attempt++) {
