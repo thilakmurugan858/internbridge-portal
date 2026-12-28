@@ -4,7 +4,7 @@ import { config } from '../config/env';
 export interface EmailSendResult {
   success: boolean;
   deliveryStatus: 'success' | 'failed' | 'dev_fallback';
-  provider?: 'smtp' | 'resend' | 'dev_fallback';
+  provider?: 'smtp' | 'resend' | 'brevo' | 'dev_fallback';
   messageId?: string;
   error?: string;
 }
@@ -37,6 +37,46 @@ export class EmailService {
     }
 
     return null;
+  }
+
+  private static async sendViaBrevo(params: {
+    to: string;
+    subject: string;
+    html: string;
+  }): Promise<EmailSendResult> {
+    const apiKey = process.env.BREVO_API_KEY;
+    if (!apiKey) {
+      return { success: false, deliveryStatus: 'failed', provider: 'brevo', error: 'BREVO_API_KEY not configured' };
+    }
+    const senderEmail = process.env.BREVO_FROM || config.email.user || 'no-reply@internbridge.dev';
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'InternBridge', email: senderEmail },
+          to: [{ email: params.to }],
+          subject: params.subject,
+          htmlContent: params.html,
+        }),
+      });
+      const data: any = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return {
+          success: false,
+          deliveryStatus: 'failed',
+          provider: 'brevo',
+          error: data?.message || `Brevo HTTP ${response.status}`,
+        };
+      }
+      return { success: true, deliveryStatus: 'success', provider: 'brevo', messageId: data?.messageId };
+    } catch (err: any) {
+      return { success: false, deliveryStatus: 'failed', provider: 'brevo', error: err.message };
+    }
   }
 
   private static async sendViaResend(params: {
@@ -103,6 +143,10 @@ export class EmailService {
       }
     }
 
+    if (process.env.BREVO_API_KEY) {
+      return this.sendViaBrevo(params);
+    }
+
     if (process.env.RESEND_API_KEY) {
       return this.sendViaResend(params);
     }
@@ -141,7 +185,7 @@ export class EmailService {
       </div>
     `;
 
-    if (!transporter && !process.env.RESEND_API_KEY) {
+    if (!transporter && !process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) {
       if (config.nodeEnv !== 'production') {
         console.log(`[EmailService: DEV FALLBACK] OTP generated for ${to} (valid for ${config.recovery.otpExpiryMinutes}m)`);
       }

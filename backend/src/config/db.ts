@@ -18,6 +18,10 @@ let connectionInfo: DBConnectionInfo = {
   isPersistent: false,
 };
 
+const globalForDb = globalThis as typeof globalThis & {
+  __internbridgeDbConnectPromise?: Promise<boolean> | null;
+};
+
 /**
  * Masks credentials from any MongoDB connection string for safe console logging.
  * Replaces ://username:password@ with ://username:****@
@@ -42,6 +46,15 @@ export const getDBConnectionInfo = (): DBConnectionInfo => {
  * Executes an actual database ping before declaring the connection ready.
  */
 export const connectDB = async (customUri?: string): Promise<boolean> => {
+  if (!customUri && mongoose.connection.readyState === 1) {
+    return true;
+  }
+
+  if (!customUri && globalForDb.__internbridgeDbConnectPromise) {
+    return globalForDb.__internbridgeDbConnectPromise;
+  }
+
+  const runConnect = async (): Promise<boolean> => {
   const uri = customUri || config.mongoUri;
   const isAtlas = uri.startsWith('mongodb+srv://') || uri.includes('mongodb.net');
   const isCustomInMemory = customUri !== undefined && uri.includes('127.0.0.1') && !uri.includes('27017');
@@ -127,6 +140,18 @@ export const connectDB = async (customUri?: string): Promise<boolean> => {
 
     return false;
   }
+  };
+
+  if (!customUri) {
+    globalForDb.__internbridgeDbConnectPromise = runConnect();
+    const ok = await globalForDb.__internbridgeDbConnectPromise;
+    if (!ok) {
+      globalForDb.__internbridgeDbConnectPromise = null;
+    }
+    return ok;
+  }
+
+  return runConnect();
 };
 
 export const disconnectDB = async (): Promise<void> => {
