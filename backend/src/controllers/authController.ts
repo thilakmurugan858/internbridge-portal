@@ -12,6 +12,7 @@ import { EnvironmentAuthService } from '../services/environmentAuthService';
 import { LoginOtpChallenge } from '../models/LoginOtpChallenge';
 import { RecoveryCryptoService } from '../services/recoveryCryptoService';
 import { EmailService } from '../services/emailService';
+import { getFirebaseAdmin } from '../config/firebaseAdmin';
 
 const completeEnvironmentAuthLogin = async (
   req: Request,
@@ -575,5 +576,152 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
     await completeEnvironmentAuthLogin(req, res, user, 'google', 'Google authentication successful');
   } catch (error: any) {
     sendError(res, error.message || 'Google authentication failed', 500);
+  }
+};
+
+export const firebaseAuth = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { idToken, role, companyName, designation } = req.body as {
+      idToken?: string;
+      role?: 'student' | 'employer';
+      companyName?: string;
+      designation?: string;
+    };
+
+    if (!idToken || typeof idToken !== 'string') {
+      sendError(res, 'Firebase ID token is required.', 400);
+      return;
+    }
+
+    const firebaseAdmin = getFirebaseAdmin();
+    if (!firebaseAdmin) {
+      sendError(res, 'Firebase Authentication is not configured on the server.', 503);
+      return;
+    }
+
+    let decoded: any;
+    try {
+      // checkRevoked = true enforces token revocation checking
+      decoded = await firebaseAdmin.verifyIdToken(idToken, true);
+    } catch (verifyErr: any) {
+      console.error('[FirebaseAuth] Token verification failed:', verifyErr?.code || verifyErr?.message);
+      sendError(res, 'Invalid, expired, or revoked Firebase ID token.', 401);
+      return;
+    }
+
+    const uid: string | undefined = decoded?.uid;
+    const email: string | undefined = decoded?.email?.toLowerCase();
+    const emailVerified = Boolean(decoded?.email_verified);
+    const signInProvider: string = decoded?.firebase?.sign_in_provider || 'password';
+    const name: string = decoded?.name || (email ? email.split('@')[0] : 'InternBridge User');
+    const avatarUrl: string = decoded?.picture || '';
+
+    if (!uid || !email) {
+      sendError(res, 'Firebase token is missing required uid or email claims.', 401);
+      return;
+    }
+
+    if (!emailVerified) {
+      sendError(res, 'Email verification is required before signing in.', 403);
+      return;
+    }
+
+    // Look up UID and email independently to prevent silent account merging
+    const [userByUid, userByEmail] = await Promise.all([
+      User.findOne({ firebaseUid: uid }).select('+passwordHash'),
+      User.findOne({ email }).select('+passwordHash'),
+    ]);
+
+    if (userByUid && userByEmail && userByUid._id.toString() !== userByEmail._id.toString()) {
+      console.error(
+        `[Security] Conflicting Firebase UID and email resolution for uid=${uid}`
+      );
+      sendError(res, 'Account conflict detected. Please contact support.', 409);
+      return;
+    }
+
+    let user = userByUid || userByEmail;
+
+    if (user) {
+      if (!user.firebaseUid) {
+        try {
+          const linked = await User.findOneAndUpdate(
+            {
+              _id: user._id,
+              $or: [{ firebaseUid: { $exists: false } }, { firebaseUid: null }],
+            },
+            {
+              $set: {
+                firebaseUid: uid,
+                isVerified: true,
+                ...(avatarUrl && !user.avatarUrl ? { avatarUrl } : {}),
+              },
+            },
+            { new: true }
+          ).select('+passwordHash');
+          if (linked) {
+            user = linked;
+          }
+        } catch (linkErr: any) {
+          if (linkErr?.code === 11000) {
+            sendError(res, 'This Firebase account is already linked to another user.', 409);
+            return;
+          }
+          throw linkErr;
+        }
+      } else if (!user.isVerified) {
+        user.isVerified = true;
+        await user.save();
+      }
+    } else {
+      const assignedRole = role === 'employer' ? 'employer' : 'student';
+      const username = await generateUniqueUsername(email.split('@')[0]);
+      const authProvider = signInProvider === 'google.com' ? 'google' : 'local';
+
+      try {
+        user = await User.create({
+          name,
+          email,
+          username,
+          firebaseUid: uid,
+          role: assignedRole,
+          authProvider,
+          isVerified: true,
+          avatarUrl,
+        });
+      } catch (createErr: any) {
+        if (createErr?.code === 11000) {
+          sendError(res, 'An account with this email or Firebase UID already exists.', 409);
+          return;
+        }
+        throw createErr;
+      }
+
+      if (assignedRole === 'student') {
+        await StudentProfile.create({ userId: user._id });
+      } else {
+        let company = null;
+        if (companyName) {
+          company = await Company.create({
+            name: companyName,
+            slug: `${companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+            industry: 'Technology',
+            location: 'Remote',
+          });
+        }
+        await EmployerProfile.create({
+          userId: user._id,
+          companyId: company?._id,
+          designation: designation || 'Hiring Manager',
+          isCompanyAdmin: true,
+          isVerified: false,
+        });
+      }
+    }
+
+    const authMethod: 'google' | 'password' = signInProvider === 'google.com' ? 'google' : 'password';
+    await completeEnvironmentAuthLogin(req, res, user, authMethod, 'Firebase authentication successful');
+  } catch (error: any) {
+    sendError(res, error.message || 'Firebase authentication failed', 500);
   }
 };

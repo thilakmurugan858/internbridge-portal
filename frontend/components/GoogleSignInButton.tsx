@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { getFirebaseAuth, googleProvider, isFirebaseConfigured } from '../lib/firebase';
+import { signInWithPopup } from 'firebase/auth';
 
 declare global {
   interface Window {
@@ -28,6 +30,44 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
 }) => {
   const router = useRouter();
   const { login } = useAuth();
+  const [fbLoading, setFbLoading] = useState(false);
+
+  const handleFirebaseGoogleSignIn = async () => {
+    const auth = getFirebaseAuth();
+    if (!auth) return;
+    setFbLoading(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const idToken = await cred.user.getIdToken();
+      const res = await api.firebaseAuth({ idToken, role, companyName, designation });
+      if (res.success && res.data?.token && res.data?.user) {
+        login(res.data.token, res.data.user);
+        if (res.data.user.mustChangePassword) router.push('/change-password');
+        else if (res.data.user.role === 'employer') router.push('/employer');
+        else if (res.data.user.role === 'admin') router.push('/admin');
+        else router.push('/student');
+      } else {
+        onError?.(res.message || 'Google authentication failed.');
+      }
+    } catch (err: any) {
+      onError?.(err?.message || 'Google sign-in was cancelled or failed.');
+    } finally {
+      setFbLoading(false);
+    }
+  };
+
+  if (isFirebaseConfigured()) {
+    return (
+      <button
+        type="button"
+        onClick={handleFirebaseGoogleSignIn}
+        disabled={fbLoading}
+        className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2.5 transition disabled:opacity-50"
+      >
+        <span>{fbLoading ? 'Signing in with Google...' : 'Continue with Google'}</span>
+      </button>
+    );
+  }
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);

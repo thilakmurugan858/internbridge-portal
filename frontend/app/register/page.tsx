@@ -8,6 +8,8 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { translateApiError } from '../../lib/i18n';
+import { getFirebaseAuth, isFirebaseConfigured } from '../../lib/firebase';
+import { createUserWithEmailAndPassword, sendEmailVerification, signOut, updateProfile } from 'firebase/auth';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import {
   GraduationCap,
@@ -35,6 +37,7 @@ function RegisterForm() {
   const [companyName, setCompanyName] = useState('');
   const [designation, setDesignation] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [verificationSentMsg, setVerificationSentMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -59,6 +62,17 @@ function RegisterForm() {
 
         payload.companyName = companyName.trim();
         payload.designation = designation.trim() || 'Hiring Manager';
+      }
+
+      const fbAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      if (fbAuth) {
+        const cred = await createUserWithEmailAndPassword(fbAuth, email.trim(), password);
+        await updateProfile(cred.user, { displayName: name.trim() });
+        await sendEmailVerification(cred.user);
+        await signOut(fbAuth);
+        setVerificationSentMsg('Verification email sent! Please check your inbox and verify your email before logging in.');
+        setIsLoading(false);
+        return;
       }
 
       const res = await api.register(payload);
@@ -125,6 +139,12 @@ function RegisterForm() {
         </div>
 
         {/* Error Message */}
+        {verificationSentMsg && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs">
+            {verificationSentMsg}
+          </div>
+        )}
+
         {errorMessage && (
           <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

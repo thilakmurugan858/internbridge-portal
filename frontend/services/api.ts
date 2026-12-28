@@ -68,6 +68,18 @@ class ApiClient {
     });
   }
 
+  async firebaseAuth(data: {
+    idToken: string;
+    role?: 'student' | 'employer';
+    companyName?: string;
+    designation?: string;
+  }) {
+    return this.request('/auth/firebase', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async verifyLoginOtp(challengeId: string, otp: string) {
     return this.request('/auth/login/verify-otp', {
       method: 'POST',

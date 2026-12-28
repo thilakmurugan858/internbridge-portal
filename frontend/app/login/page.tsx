@@ -7,6 +7,8 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { translateApiError } from '../../lib/i18n';
+import { getFirebaseAuth, isFirebaseConfigured } from '../../lib/firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { GraduationCap, Lock, Mail, AlertCircle, ArrowRight, Sparkles } from 'lucide-react';
 
@@ -44,7 +46,31 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      const res = await api.login({ email: email.trim(), password });
+      const fbAuth = isFirebaseConfigured() ? getFirebaseAuth() : null;
+      let res: any;
+
+      if (fbAuth) {
+        try {
+          const cred = await signInWithEmailAndPassword(fbAuth, email.trim(), password);
+          if (!cred.user.emailVerified) {
+            setErrorMessage('Please verify your email address before signing in. Check your inbox for the verification link.');
+            setIsLoading(false);
+            return;
+          }
+          const idToken = await cred.user.getIdToken();
+          res = await api.firebaseAuth({ idToken });
+        } catch (fbErr: any) {
+          // Legacy MongoDB users not yet in Firebase fall back to /auth/login
+          if (fbErr?.code === 'auth/user-not-found' || fbErr?.code === 'auth/invalid-credential') {
+            res = await api.login({ email: email.trim(), password });
+          } else {
+            throw fbErr;
+          }
+        }
+      } else {
+        res = await api.login({ email: email.trim(), password });
+      }
+
       if (res.success && res.data?.requiresOtp && res.data?.challengeId) {
         setOtpChallengeId(res.data.challengeId);
         setOtpEmailMasked(res.data.emailMasked || email);

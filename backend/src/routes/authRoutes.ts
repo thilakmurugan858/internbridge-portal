@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { register, login, logout, getMe, googleAuth } from '../controllers/authController';
+import { register, login, logout, getMe, googleAuth, firebaseAuth } from '../controllers/authController';
 import {
   verifyLoginOtp,
   resendLoginOtp,
@@ -35,6 +35,7 @@ const router = Router();
 router.post('/register', authLimiter, validateRequest(registerSchema), register);
 router.post('/login', authLimiter, validateRequest(loginSchema), login);
 router.post('/google', authLimiter, validateRequest(googleAuthSchema), googleAuth);
+router.post('/firebase', authLimiter, firebaseAuth);
 router.post('/logout', logout);
 router.get('/me', authenticate, getMe);
 

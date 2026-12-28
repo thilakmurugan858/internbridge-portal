@@ -8,6 +8,7 @@ export interface IUser extends Document {
   passwordHash?: string;
   authProvider: 'local' | 'google' | 'both';
   googleId?: string;
+  firebaseUid?: string;
   phone?: string;
   isPhoneVerified: boolean;
   mustChangePassword: boolean;
@@ -57,6 +58,10 @@ const UserSchema = new Schema<IUser>(
       default: 'local',
     },
     googleId: {
+      type: String,
+      trim: true,
+    },
+    firebaseUid: {
       type: String,
       trim: true,
     },
@@ -112,6 +117,7 @@ const UserSchema = new Schema<IUser>(
 // Indexes
 UserSchema.index({ username: 1 }, { unique: true, sparse: true });
 UserSchema.index({ googleId: 1 }, { unique: true, sparse: true });
+UserSchema.index({ firebaseUid: 1 }, { unique: true, sparse: true });
 UserSchema.index({ phone: 1 }, { sparse: true });
 UserSchema.index({ role: 1 });
 
