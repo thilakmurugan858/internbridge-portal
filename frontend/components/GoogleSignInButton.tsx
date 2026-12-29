@@ -18,6 +18,7 @@ interface GoogleSignInButtonProps {
   companyName?: string;
   designation?: string;
   onError?: (message: string) => void;
+  onOtpRequired?: (data: { challengeId: string; emailMasked?: string }) => void;
   text?: 'signin_with' | 'signup_with' | 'continue_with';
 }
 
@@ -26,6 +27,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   companyName,
   designation,
   onError,
+  onOtpRequired,
   text = 'continue_with',
 }) => {
   const router = useRouter();
@@ -40,7 +42,16 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       const cred = await signInWithPopup(auth, googleProvider);
       const idToken = await cred.user.getIdToken();
       const res = await api.firebaseAuth({ idToken, role, companyName, designation });
-      if (res.success && res.data?.token && res.data?.user) {
+      if (res.success && res.data?.requiresOtp && res.data?.challengeId) {
+        if (onOtpRequired) {
+          onOtpRequired({
+            challengeId: res.data.challengeId,
+            emailMasked: res.data.emailMasked,
+          });
+        } else {
+          onError?.('Email OTP verification is required. Please sign in from the Login page.');
+        }
+      } else if (res.success && res.data?.token && res.data?.user) {
         login(res.data.token, res.data.user);
         if (res.data.user.mustChangePassword) router.push('/change-password');
         else if (res.data.user.role === 'employer') router.push('/employer');
@@ -50,7 +61,15 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
         onError?.(res.message || 'Google authentication failed.');
       }
     } catch (err: any) {
-      onError?.(err?.message || 'Google sign-in was cancelled or failed.');
+      if (err?.code === 'auth/popup-blocked') {
+        onError?.('Google sign-in popup was blocked by your browser. Please allow popups and try again.');
+      } else if (err?.code === 'auth/unauthorized-domain') {
+        onError?.('This domain is not authorized in Firebase Authentication. Add it in Firebase Console.');
+      } else if (err?.code === 'auth/popup-closed-by-user') {
+        onError?.('Google sign-in was cancelled.');
+      } else {
+        onError?.(err?.message || 'Google sign-in failed.');
+      }
     } finally {
       setFbLoading(false);
     }
@@ -96,7 +115,16 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
           designation: designation?.trim() || undefined,
         });
 
-        if (res.success && res.data?.token && res.data?.user) {
+        if (res.success && res.data?.requiresOtp && res.data?.challengeId) {
+          if (onOtpRequired) {
+            onOtpRequired({
+              challengeId: res.data.challengeId,
+              emailMasked: res.data.emailMasked,
+            });
+          } else {
+            onError?.('Email OTP verification is required. Please sign in from the Login page.');
+          }
+        } else if (res.success && res.data?.token && res.data?.user) {
           login(res.data.token, res.data.user);
           if (res.data.user.mustChangePassword) {
             router.push('/change-password');

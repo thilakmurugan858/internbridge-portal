@@ -246,7 +246,15 @@ export default function LoginPage() {
           <div className="flex-grow border-t border-slate-200" />
         </div>
 
-        <GoogleSignInButton onError={setErrorMessage} text="signin_with" />
+        <GoogleSignInButton
+          onError={setErrorMessage}
+          onOtpRequired={({ challengeId, emailMasked }) => {
+            setOtpChallengeId(challengeId);
+            setOtpEmailMasked(emailMasked || '');
+            setOtpInfoMsg('Chrome browser detected. Enter the 6-digit verification code sent to your email.');
+          }}
+          text="signin_with"
+        />
 
         {/* Demo Account Presets */}
         <div className="pt-4 border-t border-slate-100 space-y-2">
