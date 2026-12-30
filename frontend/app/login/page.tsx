@@ -10,7 +10,7 @@ import { translateApiError } from '../../lib/i18n';
 import { getFirebaseAuth, isFirebaseConfigured } from '../../lib/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
-import { GraduationCap, Lock, Mail, AlertCircle, ArrowRight, Sparkles } from 'lucide-react';
+import { GraduationCap, Lock, Mail, AlertCircle } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,6 +25,11 @@ export default function LoginPage() {
   const [otpCode, setOtpCode] = useState('');
   const [otpEmailMasked, setOtpEmailMasked] = useState('');
   const [otpInfoMsg, setOtpInfoMsg] = useState('');
+
+  const getLoginErrorMessage = (message?: string) => {
+    const translated = translateApiError(language, message);
+    return message && translated === t('auth.genericError') ? message : translated;
+  };
 
   const completeLoginRedirect = (token: string, user: any) => {
     login(token, user);
@@ -43,6 +48,10 @@ export default function LoginPage() {
     e.preventDefault();
     setErrorMessage('');
     setOtpInfoMsg('');
+    if (!/^[^\s@]+@gmail\.com$/i.test(email.trim())) {
+      setErrorMessage('Please sign in with a Gmail address ending in @gmail.com.');
+      return;
+    }
     setIsLoading(true);
 
     try {
@@ -61,8 +70,18 @@ export default function LoginPage() {
           res = await api.firebaseAuth({ idToken });
         } catch (fbErr: any) {
           // Legacy MongoDB users not yet in Firebase fall back to /auth/login
-          if (fbErr?.code === 'auth/user-not-found' || fbErr?.code === 'auth/invalid-credential') {
+          if (
+            fbErr?.code === 'auth/user-not-found' ||
+            fbErr?.code === 'auth/invalid-credential' ||
+            fbErr?.code === 'auth/wrong-password'
+          ) {
             res = await api.login({ email: email.trim(), password });
+          } else if (fbErr?.code === 'auth/too-many-requests') {
+            setErrorMessage('Too many sign-in attempts. Please wait before trying again.');
+            return;
+          } else if (fbErr?.code === 'auth/user-disabled') {
+            setErrorMessage('This account has been disabled. Please contact support.');
+            return;
           } else {
             throw fbErr;
           }
@@ -74,14 +93,16 @@ export default function LoginPage() {
       if (res.success && res.data?.requiresOtp && res.data?.challengeId) {
         setOtpChallengeId(res.data.challengeId);
         setOtpEmailMasked(res.data.emailMasked || email);
-        setOtpInfoMsg('Chrome browser detected. Enter the 6-digit verification code sent to your email.');
+        setOtpInfoMsg(
+          res.message || 'Enter the 6-digit verification code sent to your email.'
+        );
       } else if (res.success && res.data?.token && res.data?.user) {
         completeLoginRedirect(res.data.token, res.data.user);
       } else {
-        setErrorMessage(translateApiError(language, res.message));
+        setErrorMessage(getLoginErrorMessage(res.message));
       }
     } catch (err: any) {
-      setErrorMessage(translateApiError(language, err.message));
+      setErrorMessage(getLoginErrorMessage(err.message));
     } finally {
       setIsLoading(false);
     }
@@ -118,12 +139,6 @@ export default function LoginPage() {
     } catch (err: any) {
       setErrorMessage(err.message || 'Could not resend code.');
     }
-  };
-
-  const setDemoCredentials = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setErrorMessage('');
   };
 
   return (
@@ -201,10 +216,11 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                placeholder="you@gmail.com"
                 className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
               />
             </div>
+            <p className="text-[11px] text-slate-400">Email and password sign-in requires a Gmail address.</p>
           </div>
 
           <div className="space-y-1.5">
@@ -248,43 +264,15 @@ export default function LoginPage() {
 
         <GoogleSignInButton
           onError={setErrorMessage}
-          onOtpRequired={({ challengeId, emailMasked }) => {
+          onOtpRequired={({ challengeId, emailMasked, message }) => {
             setOtpChallengeId(challengeId);
             setOtpEmailMasked(emailMasked || '');
-            setOtpInfoMsg('Chrome browser detected. Enter the 6-digit verification code sent to your email.');
+            setOtpInfoMsg(
+              message || 'Enter the 6-digit verification code sent to your email.'
+            );
           }}
           text="signin_with"
         />
-
-        {/* Demo Account Presets */}
-        <div className="pt-4 border-t border-slate-100 space-y-2">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block text-center">
-            {t('auth.demoHeader')}
-          </span>
-          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setDemoCredentials('student@internbridge.dev', 'DemoPassword123!')}
-              className="py-1.5 px-2 bg-slate-50 hover:bg-primary-50 hover:text-primary-700 border border-slate-200 rounded-lg text-slate-700 font-medium transition"
-            >
-              🎓 {t('auth.demoStudent')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDemoCredentials('employer@internbridge.dev', 'DemoPassword123!')}
-              className="py-1.5 px-2 bg-slate-50 hover:bg-primary-50 hover:text-primary-700 border border-slate-200 rounded-lg text-slate-700 font-medium transition"
-            >
-              💼 {t('auth.demoEmployer')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDemoCredentials('admin@internbridge.dev', 'DemoPassword123!')}
-              className="py-1.5 px-2 bg-slate-50 hover:bg-purple-50 hover:text-purple-700 border border-slate-200 rounded-lg text-slate-700 font-medium transition"
-            >
-              🛡️ {t('auth.demoAdmin')}
-            </button>
-          </div>
-        </div>
 
         <div className="text-center text-xs text-slate-500 pt-2">
           {t('auth.noAccount')}{' '}

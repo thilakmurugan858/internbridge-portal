@@ -20,7 +20,7 @@ export const getFirebaseAdmin = (): Auth | null => {
       return getAuth(app);
     }
 
-    const projectId = process.env.FIREBASE_PROJECT_ID;
+    const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
     const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
 
@@ -35,9 +35,27 @@ export const getFirebaseAdmin = (): Auth | null => {
       return getAuth(app);
     }
 
+    // Local verification uses Firebase's public signing keys; revocation checks need service-account credentials.
+    if (process.env.NODE_ENV === 'development' && projectId) {
+      const app = initializeApp({ projectId });
+      return getAuth(app);
+    }
+
     return null;
   } catch (err: any) {
     console.error('[FirebaseAdmin] Initialization failed:', err?.message || 'Unknown error');
     return null;
   }
+};
+
+export const shouldCheckFirebaseTokenRevocation = (): boolean => {
+  const hasServiceAccount =
+    Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON) ||
+    Boolean(
+      process.env.FIREBASE_PROJECT_ID &&
+        process.env.FIREBASE_CLIENT_EMAIL &&
+        process.env.FIREBASE_PRIVATE_KEY
+    );
+
+  return process.env.NODE_ENV !== 'development' || hasServiceAccount;
 };

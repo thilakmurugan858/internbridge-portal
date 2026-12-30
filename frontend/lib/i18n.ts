@@ -462,10 +462,13 @@ export function translate(lang: SupportedLang, key: string): string {
 
 const API_ERROR_MAP: Array<[RegExp, string]> = [
   [/invalid email or password/i, 'auth.invalidCredentials'],
+  [/auth\/(invalid-credential|wrong-password|user-not-found)/i, 'auth.invalidCredentials'],
   [/already exists/i, 'auth.emailExists'],
+  [/auth\/email-already-in-use/i, 'auth.emailExists'],
   [/only once per day/i, 'auth.oncePerDay'],
   [/invalid or expired google id token/i, 'auth.googleTokenInvalid'],
   [/current password is incorrect/i, 'auth.currentPwdIncorrect'],
+  [/auth\/network-request-failed/i, 'auth.networkError'],
   [/cannot connect to server/i, 'auth.networkError'],
 ];
 

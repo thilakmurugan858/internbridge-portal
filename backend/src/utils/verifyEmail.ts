@@ -1,57 +1,34 @@
-import nodemailer from 'nodemailer';
 import { config } from '../config/env';
+import { EmailService } from '../services/emailService';
 
-const verifyEmailSetup = async () => {
+const verifyEmailSetup = async (): Promise<void> => {
   console.log('='.repeat(70));
-  console.log('INTERNBRIDGE GMAIL / SMTP DIAGNOSTIC TOOL');
+  console.log('INTERNBRIDGE EMAIL PROVIDER DIAGNOSTIC');
   console.log('='.repeat(70));
 
-  const { host, port, user, password, from, secure } = config.email;
-
-  console.log(`- EMAIL_HOST:     ${host || '<NOT SET>'}`);
-  console.log(`- EMAIL_PORT:     ${port}`);
-  console.log(`- EMAIL_SECURE:   ${secure}`);
-  console.log(`- EMAIL_USER:     ${user || '<NOT SET>'}`);
-  console.log(`- EMAIL_PASSWORD: ${password ? '<SET>' : '<NOT SET>'}`);
-  console.log(`- EMAIL_FROM:     ${from}`);
-
-  if (!host || !user || !password) {
-    console.error('\n❌ SMTP NOT CONFIGURED: EMAIL_HOST, EMAIL_USER, and EMAIL_PASSWORD must be set in backend/.env.');
-    console.error('   For Gmail SMTP, use:');
-    console.error('   EMAIL_HOST=smtp.gmail.com');
-    console.error('   EMAIL_PORT=587');
-    console.error('   EMAIL_SECURE=false');
-    console.error('   EMAIL_USER=your_gmail@gmail.com');
-    console.error('   EMAIL_PASSWORD=your_16_char_gmail_app_password');
-    process.exit(1);
+  const testRecipient = process.env.TEST_EMAIL_RECIPIENT || config.email.user;
+  if (!testRecipient) {
+    console.error('BLOCKED: Set TEST_EMAIL_RECIPIENT or configure EMAIL_USER in backend/.env.');
+    process.exitCode = 1;
+    return;
   }
 
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: { user, pass: password },
-  });
-
   try {
-    console.log('\nVerifying SMTP connection & authentication...');
-    await transporter.verify();
-    console.log('✅ SMTP authentication & connection succeeded!');
-
-    const testRecipient = process.argv[2] || user;
-    console.log(`Sending diagnostic test email to ${testRecipient}...`);
-    const info = await transporter.sendMail({
-      from,
-      to: testRecipient,
-      subject: 'InternBridge SMTP Diagnostic Test',
-      text: 'Your InternBridge Gmail/SMTP configuration is working correctly.',
-    });
-
-    console.log(`✅ Test email accepted by SMTP provider! Message ID: ${info.messageId}`);
-    process.exit(0);
-  } catch (err: any) {
-    console.error(`\n❌ SMTP verification/delivery failed: ${err.message}`);
-    process.exit(1);
+    console.log('Submitting a delivery test to the configured recipient.');
+    const result = await EmailService.sendDiagnosticTestEmail(testRecipient);
+    console.log('Result:', JSON.stringify({
+      provider: result.provider,
+      deliveryStatus: result.deliveryStatus,
+      messageId: result.messageId || null,
+      category: result.category,
+      note: result.note || null,
+      error: result.error || null,
+    }));
+    process.exitCode = result.deliveryStatus === 'success' ? 0 : 1;
+  } catch (error: any) {
+    const category = EmailService.categorizeError(error?.message || '');
+    console.error(EmailService.getSafeDiagnosticMessage(category));
+    process.exitCode = 1;
   }
 };
 

@@ -311,6 +311,60 @@ export const seedDatabase = async (options: { force?: boolean } = {}): Promise<v
 
   const createdInternships = await Internship.create(internshipsData);
 
+  // Demo Full-Time Jobs
+  await Job.create([
+    {
+      title: 'Graduate Software Engineer',
+      employerId: employerUser._id,
+      companyId: companies[0]._id,
+      companyName: companies[0].name,
+      category: 'Software Engineering',
+      location: 'Bengaluru',
+      workMode: 'hybrid',
+      jobType: 'full_time',
+      experienceYearsMin: 0,
+      salary: { min: 700000, max: 900000, currency: 'INR', period: 'year' },
+      openings: 5,
+      description: 'Join a product engineering team building web platforms used by students and early-career professionals.',
+      responsibilities: [
+        'Develop and maintain TypeScript and React features.',
+        'Write reliable API integrations and automated tests.',
+        'Collaborate with designers and senior engineers in code reviews.',
+      ],
+      skillsRequired: ['TypeScript', 'React.js', 'Node.js', 'MongoDB'],
+      eligibility: ['Recent graduate or final-year student', 'Strong fundamentals in data structures and web development'],
+      perks: ['Health Insurance', 'Learning Budget', 'Hybrid Work', 'Annual Bonus'],
+      deadline: oneMonthAhead,
+      status: 'active',
+      viewsCount: 76,
+    },
+    {
+      title: 'Junior Backend Developer',
+      employerId: employerUser._id,
+      companyId: companies[1]._id,
+      companyName: companies[1].name,
+      category: 'Software Engineering',
+      location: 'Hyderabad',
+      workMode: 'in_office',
+      jobType: 'full_time',
+      experienceYearsMin: 1,
+      salary: { min: 600000, max: 800000, currency: 'INR', period: 'year' },
+      openings: 3,
+      description: 'Build secure REST services and cloud integrations for a high-growth infrastructure platform.',
+      responsibilities: [
+        'Implement backend endpoints and database workflows.',
+        'Improve API reliability, observability, and test coverage.',
+        'Troubleshoot production issues and document technical decisions.',
+      ],
+      skillsRequired: ['Node.js', 'Express', 'MongoDB', 'Docker'],
+      eligibility: ['0-2 years of backend development experience', 'Working knowledge of REST and SQL or NoSQL databases'],
+      perks: ['Certification Reimbursement', 'Flexible Hours', 'Team Outings'],
+      deadline: oneMonthAhead,
+      status: 'active',
+      viewsCount: 61,
+    },
+  ]);
+
   // Demo Application
   await Application.create({
     opportunityId: createdInternships[0]._id,

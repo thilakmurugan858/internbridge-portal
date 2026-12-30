@@ -6,6 +6,7 @@ import { EmployerProfile } from '../src/models/EmployerProfile';
 import { Internship } from '../src/models/Internship';
 import { Application } from '../src/models/Application';
 import { AuthService } from '../src/services/authService';
+import { UserSession } from '../src/models/UserSession';
 
 const app = createApp();
 
@@ -36,31 +37,47 @@ describe('InternBridge API Suite', () => {
     // Student User
     const student = await User.create({
       name: 'Alice Student',
-      email: 'alice@student.test',
+      email: 'alice.student@gmail.com',
       passwordHash: hash,
       role: 'student',
       isVerified: true,
     });
     studentId = student._id.toString();
+    await UserSession.create({
+      userId: student._id,
+      sessionId: 'api-test-session-student',
+      deviceFingerprint: 'api-test-student-fp',
+      expiresAt: new Date(Date.now() + 3600 * 1000),
+      isRevoked: false,
+    });
     studentToken = AuthService.generateToken({
       userId: studentId,
       email: student.email,
       role: 'student',
+      sessionId: 'api-test-session-student',
     });
 
     // Employer User 1
     const employer = await User.create({
       name: 'Bob Employer',
-      email: 'bob@employer.test',
+      email: 'bob.employer@gmail.com',
       passwordHash: hash,
       role: 'employer',
       isVerified: true,
     });
     employerId = employer._id.toString();
+    await UserSession.create({
+      userId: employer._id,
+      sessionId: 'api-test-session-employer',
+      deviceFingerprint: 'api-test-employer-fp',
+      expiresAt: new Date(Date.now() + 3600 * 1000),
+      isRevoked: false,
+    });
     employerToken = AuthService.generateToken({
       userId: employerId,
       email: employer.email,
       role: 'employer',
+      sessionId: 'api-test-session-employer',
     });
     await EmployerProfile.create({
       userId: employer._id,
@@ -71,30 +88,46 @@ describe('InternBridge API Suite', () => {
     // Employer User 2 (Different employer for ownership tests)
     const otherEmployer = await User.create({
       name: 'Charlie Recruiter',
-      email: 'charlie@other.test',
+      email: 'charlie.recruiter@gmail.com',
       passwordHash: hash,
       role: 'employer',
       isVerified: true,
     });
     otherEmployerId = otherEmployer._id.toString();
+    await UserSession.create({
+      userId: otherEmployer._id,
+      sessionId: 'api-test-session-other-employer',
+      deviceFingerprint: 'api-test-other-employer-fp',
+      expiresAt: new Date(Date.now() + 3600 * 1000),
+      isRevoked: false,
+    });
     otherEmployerToken = AuthService.generateToken({
       userId: otherEmployerId,
       email: otherEmployer.email,
       role: 'employer',
+      sessionId: 'api-test-session-other-employer',
     });
 
     // Admin User
     const admin = await User.create({
       name: 'Admin User',
-      email: 'admin@platform.test',
+      email: 'admin.platform@gmail.com',
       passwordHash: hash,
       role: 'admin',
       isVerified: true,
+    });
+    await UserSession.create({
+      userId: admin._id,
+      sessionId: 'api-test-session-admin',
+      deviceFingerprint: 'api-test-admin-fp',
+      expiresAt: new Date(Date.now() + 3600 * 1000),
+      isRevoked: false,
     });
     adminToken = AuthService.generateToken({
       userId: admin._id.toString(),
       email: admin.email,
       role: 'admin',
+      sessionId: 'api-test-session-admin',
     });
 
     // Create an initial active internship owned by Employer 1
@@ -131,21 +164,24 @@ describe('InternBridge API Suite', () => {
   });
 
   describe('2. Authentication Workflows', () => {
-    it('POST /api/auth/register should create a new student account', async () => {
+    it('POST /api/auth/register should not authorize an unverified student account', async () => {
       const res = await request(app)
         .post('/api/auth/register')
         .send({
           name: 'Jane Doe',
-          email: 'jane@example.com',
+          email: 'jane.doe@gmail.com',
           password: 'SecurePassword123!',
           role: 'student',
         });
 
-      expect(res.status).toBe(201);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.user.email).toBe('jane@example.com');
-      expect(res.body.data.user.role).toBe('student');
-      expect(res.body.data.user.passwordHash).toBeUndefined();
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('Email verification is required');
+      expect(res.body.data?.token).toBeUndefined();
+      expect(res.headers['set-cookie']).toBeUndefined();
+
+      const user = await User.findOne({ email: 'jane.doe@gmail.com' });
+      expect(user?.isVerified).toBe(false);
     });
 
     it('POST /api/auth/register should reject duplicate email registration', async () => {
@@ -153,7 +189,7 @@ describe('InternBridge API Suite', () => {
         .post('/api/auth/register')
         .send({
           name: 'Duplicate Alice',
-          email: 'alice@student.test',
+          email: 'alice.student@gmail.com',
           password: 'SecurePassword123!',
           role: 'student',
         });
@@ -167,7 +203,7 @@ describe('InternBridge API Suite', () => {
       const res = await request(app)
         .post('/api/auth/login')
         .send({
-          email: 'alice@student.test',
+          email: 'alice.student@gmail.com',
           password: 'Password123!',
         });
 
@@ -180,12 +216,31 @@ describe('InternBridge API Suite', () => {
       const res = await request(app)
         .post('/api/auth/login')
         .send({
-          email: 'alice@student.test',
+          email: 'alice.student@gmail.com',
           password: 'WrongPassword!',
         });
 
       expect(res.status).toBe(401);
       expect(res.body.success).toBe(false);
+    });
+
+    it('POST /api/auth/register and /api/auth/login should reject non-Gmail addresses', async () => {
+      const registerRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Non Gmail User',
+          email: 'user@example.com',
+          password: 'SecurePassword123!',
+          role: 'student',
+        });
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'user@example.com', password: 'SecurePassword123!' });
+
+      expect(registerRes.status).toBe(400);
+      expect(registerRes.body.errors[0].message).toContain('Gmail');
+      expect(loginRes.status).toBe(400);
+      expect(loginRes.body.errors[0].message).toContain('Gmail');
     });
 
     it('GET /api/auth/me should return current user info when authenticated', async () => {
@@ -194,7 +249,7 @@ describe('InternBridge API Suite', () => {
         .set('Authorization', `Bearer ${studentToken}`);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.user.email).toBe('alice@student.test');
+      expect(res.body.data.user.email).toBe('alice.student@gmail.com');
     });
 
     it('GET /api/auth/me should reject unauthenticated request', async () => {

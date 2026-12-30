@@ -18,7 +18,7 @@ interface GoogleSignInButtonProps {
   companyName?: string;
   designation?: string;
   onError?: (message: string) => void;
-  onOtpRequired?: (data: { challengeId: string; emailMasked?: string }) => void;
+  onOtpRequired?: (data: { challengeId: string; emailMasked?: string; message?: string }) => void;
   text?: 'signin_with' | 'signup_with' | 'continue_with';
 }
 
@@ -32,11 +32,19 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
 }) => {
   const router = useRouter();
   const { login } = useAuth();
+  const firebaseConfigured = isFirebaseConfigured();
   const [fbLoading, setFbLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const buttonContainerRef = useRef<HTMLDivElement>(null);
+  const isSubmittingRef = useRef(false);
+  const clientId = (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '').trim();
 
   const handleFirebaseGoogleSignIn = async () => {
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) {
+      onError?.('Firebase Authentication is configured incompletely. Check the NEXT_PUBLIC_FIREBASE_* environment variables.');
+      return;
+    }
     setFbLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -47,6 +55,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
           onOtpRequired({
             challengeId: res.data.challengeId,
             emailMasked: res.data.emailMasked,
+            message: res.message,
           });
         } else {
           onError?.('Email OTP verification is required. Please sign in from the Login page.');
@@ -75,26 +84,8 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
     }
   };
 
-  if (isFirebaseConfigured()) {
-    return (
-      <button
-        type="button"
-        onClick={handleFirebaseGoogleSignIn}
-        disabled={fbLoading}
-        className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2.5 transition disabled:opacity-50"
-      >
-        <span>{fbLoading ? 'Signing in with Google...' : 'Continue with Google'}</span>
-      </button>
-    );
-  }
-  const buttonContainerRef = useRef<HTMLDivElement>(null);
-  const isSubmittingRef = useRef(false);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const clientId = (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '').trim();
-
   useEffect(() => {
-    if (!clientId) return;
+    if (firebaseConfigured || !clientId) return;
 
     const handleCredentialResponse = async (response: any) => {
       if (isSubmittingRef.current) return;
@@ -120,6 +111,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
             onOtpRequired({
               challengeId: res.data.challengeId,
               emailMasked: res.data.emailMasked,
+              message: res.message,
             });
           } else {
             onError?.('Email OTP verification is required. Please sign in from the Login page.');
@@ -158,7 +150,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       window.google.accounts.id.renderButton(buttonContainerRef.current, {
         theme: 'outline',
         size: 'large',
-        width: '100%',
+        width: Math.min(buttonContainerRef.current.clientWidth, 400),
         text,
         shape: 'pill',
       });
@@ -184,7 +176,20 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       onError?.('Failed to load Google Sign-In script. Please check your internet connection.');
     };
     document.body.appendChild(script);
-  }, [clientId, role, companyName, designation, text]);
+  }, [firebaseConfigured, clientId, role, companyName, designation, text]);
+
+  if (firebaseConfigured) {
+    return (
+      <button
+        type="button"
+        onClick={handleFirebaseGoogleSignIn}
+        disabled={fbLoading}
+        className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2.5 transition disabled:opacity-50"
+      >
+        <span>{fbLoading ? 'Signing in with Google...' : 'Continue with Google'}</span>
+      </button>
+    );
+  }
 
   if (!clientId) {
     return (

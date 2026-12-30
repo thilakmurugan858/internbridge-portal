@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
+const gmailAddressSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email('Please enter a valid email address')
+  .refine((email) => email.endsWith('@gmail.com'), 'Please use a Gmail address ending in @gmail.com');
+
 export const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-  email: z.string().email('Please enter a valid email address'),
+  email: gmailAddressSchema,
   password: z.string().min(6, 'Password must be at least 6 characters long'),
   role: z.enum(['student', 'employer'], {
     errorMap: () => ({ message: 'Role must be either student or employer' }),
@@ -12,7 +19,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
+  email: gmailAddressSchema,
   password: z.string().min(1, 'Password is required'),
 });
 

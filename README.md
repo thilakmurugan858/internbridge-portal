@@ -103,15 +103,11 @@ Visit **`http://localhost:3000`** in your browser. Access Public Space via the t
 
 ---
 
-## 🔑 Pre-Seeded Demo Credentials
+## 🔑 Authentication
 
-| Role | Email Address | Password | Community Username |
-| :--- | :--- | :--- | :--- |
-| **Student** | `student@internbridge.dev` | `DemoPassword123!` | `@aarav_sharma` (2 friends, 2 posts/day allowance) |
-| **Employer** | `employer@internbridge.dev` | `DemoPassword123!` | `@priya_patel` |
-| **Admin** | `admin@internbridge.dev` | `DemoPassword123!` | `@admin` |
-
-*(You can also use the 1-Click Demo Login buttons on the `/login` page)*
+- Email-and-password registration and login accept Gmail addresses ending in `@gmail.com`.
+- Use **Continue with Google** to authenticate with Google directly.
+- Password recovery sends a verification code and temporary password to the account email; configure SMTP, Brevo, or Resend credentials in the backend environment for email delivery.
 
 ---
 

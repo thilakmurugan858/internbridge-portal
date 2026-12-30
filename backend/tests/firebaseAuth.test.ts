@@ -1,9 +1,10 @@
 import request from 'supertest';
 const mockVerifyIdToken = jest.fn();
+const mockGetFirebaseAdmin = jest.fn();
+const mockShouldCheckFirebaseTokenRevocation = jest.fn();
 jest.mock('../src/config/firebaseAdmin', () => ({
-  getFirebaseAdmin: () => ({
-    verifyIdToken: mockVerifyIdToken,
-  }),
+  getFirebaseAdmin: mockGetFirebaseAdmin,
+  shouldCheckFirebaseTokenRevocation: mockShouldCheckFirebaseTokenRevocation,
 }));
 
 import { createApp } from '../src/app';
@@ -11,17 +12,43 @@ import { User } from '../src/models/User';
 import { UserSession } from '../src/models/UserSession';
 import { Subscription } from '../src/models/Subscription';
 import { LoginActivity } from '../src/models/LoginActivity';
+import { LoginOtpChallenge } from '../src/models/LoginOtpChallenge';
 import { AuthService } from '../src/services/authService';
 import { EnvironmentAuthService } from '../src/services/environmentAuthService';
 import { EmailService } from '../src/services/emailService';
+import { RecoveryCryptoService } from '../src/services/recoveryCryptoService';
 import { addCalendarMonthUTC } from '../src/config/subscriptionPlans';
 
 const app = createApp();
 const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0';
 
+const completeFirebaseOtp = async (res: request.Response) => {
+  if (res.body?.data?.token) return res;
+  expect(res.status).toBe(200);
+  expect(res.body.data.requiresOtp).toBe(true);
+  const challengeId = res.body.data.challengeId;
+  const knownOtp = '135790';
+  await LoginOtpChallenge.findByIdAndUpdate(challengeId, {
+    otpHash: RecoveryCryptoService.hashOTP(knownOtp),
+  });
+  return request(app)
+    .post('/api/auth/login/verify-otp')
+    .send({ challengeId, otp: knownOtp });
+};
+
 describe('Firebase Authentication & Safe MongoDB Linking Suite', () => {
   beforeEach(() => {
     mockVerifyIdToken.mockReset();
+    mockGetFirebaseAdmin.mockReset();
+    mockGetFirebaseAdmin.mockReturnValue({
+      verifyIdToken: mockVerifyIdToken,
+    });
+    mockShouldCheckFirebaseTokenRevocation.mockReset().mockReturnValue(true);
+    jest.spyOn(EmailService, 'sendOTPEmail').mockResolvedValue({
+      success: true,
+      deliveryStatus: 'success',
+      messageId: 'mock-fb-otp',
+    });
   });
 
   it('1. Registers a new Google user via Firebase and creates UserSession', async () => {
@@ -33,10 +60,14 @@ describe('Firebase Authentication & Safe MongoDB Linking Suite', () => {
       firebase: { sign_in_provider: 'google.com' },
     });
 
-    const res = await request(app)
+    const initRes = await request(app)
       .post('/api/auth/firebase')
       .set('User-Agent', FIREFOX_UA)
       .send({ idToken: 'valid-fb-token', role: 'student' });
+
+    expect(initRes.status).toBe(200);
+    expect(initRes.body.data.requiresOtp).toBe(true);
+    const res = await completeFirebaseOtp(initRes);
 
     expect(res.status).toBe(200);
     expect(res.body.data.token).toBeTruthy();
@@ -73,10 +104,11 @@ describe('Firebase Authentication & Safe MongoDB Linking Suite', () => {
       firebase: { sign_in_provider: 'password' },
     });
 
-    const okRes = await request(app)
+    const okInitRes = await request(app)
       .post('/api/auth/firebase')
       .set('User-Agent', FIREFOX_UA)
       .send({ idToken: 'verified-email-token' });
+    const okRes = await completeFirebaseOtp(okInitRes);
     expect(okRes.status).toBe(200);
     expect(okRes.body.data.token).toBeTruthy();
   });
@@ -158,6 +190,18 @@ describe('Firebase Authentication & Safe MongoDB Linking Suite', () => {
       .send({ idToken: 'revoked-token' });
 
     expect(res.status).toBe(401);
+  });
+
+  it('5a. Reports missing Firebase Admin configuration without verifying a token (503)', async () => {
+    mockGetFirebaseAdmin.mockReturnValueOnce(null);
+
+    const res = await request(app)
+      .post('/api/auth/firebase')
+      .send({ idToken: 'valid-shaped-token' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.message).toBe('Firebase Authentication is not configured on the server.');
+    expect(mockVerifyIdToken).not.toHaveBeenCalled();
   });
 
   it('6. Preserves existing MongoDB Subscription, _id, role, and passwordHash when linking Firebase', async () => {

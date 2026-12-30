@@ -10,9 +10,10 @@ import { sendSuccess, sendError } from '../utils/apiResponse';
 import { AuthRequest } from '../types';
 import { EnvironmentAuthService } from '../services/environmentAuthService';
 import { LoginOtpChallenge } from '../models/LoginOtpChallenge';
+import { LoginActivity } from '../models/LoginActivity';
 import { RecoveryCryptoService } from '../services/recoveryCryptoService';
 import { EmailService } from '../services/emailService';
-import { getFirebaseAdmin } from '../config/firebaseAdmin';
+import { getFirebaseAdmin, shouldCheckFirebaseTokenRevocation } from '../config/firebaseAdmin';
 
 const completeEnvironmentAuthLogin = async (
   req: Request,
@@ -47,8 +48,25 @@ const completeEnvironmentAuthLogin = async (
     }
   }
 
-  // 2. Chrome browser requires Email OTP verification
-  if (EnvironmentAuthService.isChromeBrowser(env.browserName)) {
+  // 2. New/untrusted browser or device, or Chrome browser, requires Email OTP verification
+  const requiresChromeOtp = EnvironmentAuthService.isChromeBrowser(env.browserName);
+  const requiresNewDeviceOtp = risk.isNewDevice || risk.isNewBrowser || risk.isSuspicious;
+
+  if (requiresChromeOtp || requiresNewDeviceOtp) {
+    const otpReason =
+      requiresChromeOtp && requiresNewDeviceOtp
+        ? 'new_device_and_chrome'
+        : requiresChromeOtp
+        ? 'chrome_policy'
+        : 'new_device';
+
+    const otpMessage =
+      requiresChromeOtp && requiresNewDeviceOtp
+        ? 'New device detected on Chrome. Email OTP verification is required.'
+        : requiresChromeOtp
+        ? 'Chrome login requires email OTP verification.'
+        : 'New or untrusted browser/device detected. Email OTP verification is required.';
+
     // Prevent duplicate pending challenges for simultaneous/duplicate login requests
     const existingPending = await LoginOtpChallenge.findOne({
       userId: user._id,
@@ -62,6 +80,7 @@ const completeEnvironmentAuthLogin = async (
         res,
         {
           requiresOtp: true,
+          otpReason,
           challengeId: existingPending._id,
           emailMasked: RecoveryCryptoService.maskEmail(user.email),
           expiresInSeconds: Math.max(
@@ -77,7 +96,7 @@ const completeEnvironmentAuthLogin = async (
             isNewIp: risk.isNewIp,
           },
         },
-        'Chrome login requires email OTP verification.'
+        otpMessage
       );
       return;
     }
@@ -118,12 +137,25 @@ const completeEnvironmentAuthLogin = async (
       loginActivityId: activity._id,
     });
 
-    await EmailService.sendOTPEmail(user.email, rawOtp, user.name);
+    const deliveryResult = await EmailService.sendOTPEmail(user.email, rawOtp, user.name);
+    if (!deliveryResult.success) {
+      await LoginOtpChallenge.findByIdAndUpdate(challenge._id, { status: 'failed' });
+      await LoginActivity.findByIdAndUpdate(activity._id, {
+        status: 'failed',
+        verificationStatus: 'failed',
+        failureReason: 'Login verification email delivery failed',
+      });
+
+      const deliveryFailure = EmailService.getDeliveryFailure(deliveryResult);
+      sendError(res, deliveryFailure.message, deliveryFailure.statusCode);
+      return;
+    }
 
     sendSuccess(
       res,
       {
         requiresOtp: true,
+        otpReason,
         challengeId: challenge._id,
         emailMasked: RecoveryCryptoService.maskEmail(user.email),
         expiresInSeconds: 300,
@@ -136,7 +168,7 @@ const completeEnvironmentAuthLogin = async (
           isNewIp: risk.isNewIp,
         },
       },
-      'Chrome login requires email OTP verification.'
+      otpMessage
     );
     return;
   }
@@ -291,6 +323,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       });
     }
 
+    if (!user.isVerified) {
+      sendError(
+        res,
+        'Email verification is required before signing in. Complete verification with Firebase Authentication, then sign in again.',
+        403
+      );
+      return;
+    }
+
     const env = EnvironmentAuthService.extractEnvironment(req);
     const fp = EnvironmentAuthService.computeDeviceFingerprint(user._id.toString(), env);
     const sessionId = await EnvironmentAuthService.createSession(user._id.toString(), fp, env, true);
@@ -346,6 +387,11 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (!user.passwordHash) {
+      if (user.firebaseUid && user.authProvider === 'local') {
+        sendError(res, 'Incorrect password. Please try again.', 401);
+        return;
+      }
+
       sendError(res, 'This account uses Google Sign-In. Please click "Continue with Google" to log in.', 400);
       return;
     }
@@ -364,7 +410,16 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         verificationStatus: 'not_required',
         risk,
       });
-      sendError(res, 'Invalid email or password.', 401);
+      sendError(res, 'Incorrect password. Please try again.', 401);
+      return;
+    }
+
+    if (!user.isVerified) {
+      sendError(
+        res,
+        'Please verify your email address before signing in. Check your inbox for the verification link.',
+        403
+      );
       return;
     }
 
@@ -601,8 +656,7 @@ export const firebaseAuth = async (req: Request, res: Response): Promise<void> =
 
     let decoded: any;
     try {
-      // checkRevoked = true enforces token revocation checking
-      decoded = await firebaseAdmin.verifyIdToken(idToken, true);
+      decoded = await firebaseAdmin.verifyIdToken(idToken, shouldCheckFirebaseTokenRevocation());
     } catch (verifyErr: any) {
       console.error('[FirebaseAuth] Token verification failed:', verifyErr?.code || verifyErr?.message);
       sendError(res, 'Invalid, expired, or revoked Firebase ID token.', 401);

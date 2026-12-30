@@ -39,10 +39,55 @@ function RegisterForm() {
   const [errorMessage, setErrorMessage] = useState('');
   const [verificationSentMsg, setVerificationSentMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpEmailMasked, setOtpEmailMasked] = useState('');
+  const [otpInfoMsg, setOtpInfoMsg] = useState('');
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    setIsLoading(true);
+    try {
+      const res = await api.verifyLoginOtp(otpChallengeId, otpCode.trim());
+      if (res.success && res.data?.token && res.data?.user) {
+        login(res.data.token, res.data.user);
+        if (res.data.user.mustChangePassword) router.push('/change-password');
+        else if (res.data.user.role === 'employer') router.push('/employer');
+        else if (res.data.user.role === 'admin') router.push('/admin');
+        else router.push('/student');
+      } else {
+        setErrorMessage(res.message || 'Invalid verification code.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to verify OTP.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setErrorMessage('');
+    setOtpInfoMsg('');
+    try {
+      const res = await api.resendLoginOtp(otpChallengeId);
+      if (res.success) {
+        setOtpInfoMsg('A new verification code has been sent to your email.');
+      } else {
+        setErrorMessage(res.message || 'Could not resend code.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Could not resend code.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
+    if (!/^[^\s@]+@gmail\.com$/i.test(email.trim())) {
+      setErrorMessage('Please use a Gmail address ending in @gmail.com.');
+      return;
+    }
     setIsLoading(true);
 
     try {
@@ -86,7 +131,11 @@ function RegisterForm() {
           router.push('/student');
         }
       } else {
-        setErrorMessage(translateApiError(language, res.message));
+        setErrorMessage(
+          res.message?.startsWith('Email verification is required')
+            ? res.message
+            : translateApiError(language, res.message)
+        );
       }
     } catch (err: any) {
       setErrorMessage(translateApiError(language, err.message));
@@ -152,7 +201,55 @@ function RegisterForm() {
           </div>
         )}
 
-        {/* Registration Form */}
+        {/* Registration Form or OTP Verification */}
+        {otpChallengeId ? (
+          <form onSubmit={handleVerifyOtp} className="space-y-4">
+            {otpInfoMsg && (
+              <div className="p-3 rounded-xl bg-primary-50 border border-primary-200 text-primary-800 text-xs">
+                {otpInfoMsg} {otpEmailMasked ? `(${otpEmailMasked})` : ''}
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-navy-900">6-Digit Email OTP</label>
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                placeholder="Enter 6-digit code"
+                className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 tracking-widest text-center font-mono"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm transition disabled:opacity-50"
+            >
+              {isLoading ? 'Verifying...' : 'Verify & Continue'}
+            </button>
+            <div className="flex justify-between text-xs">
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                className="text-primary-600 font-semibold hover:underline"
+              >
+                Resend Code
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpChallengeId('');
+                  setOtpCode('');
+                  setOtpInfoMsg('');
+                }}
+                className="text-slate-500 hover:underline"
+              >
+                Back to Register
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
 
           {/* Full Name */}
@@ -189,10 +286,11 @@ function RegisterForm() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={t('auth.emailPlaceholder')}
+                placeholder="you@gmail.com"
                 className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
               />
             </div>
+            <p className="text-[11px] text-slate-400">Use a Gmail address to create your account.</p>
           </div>
 
           {/* Employer Fields */}
@@ -269,6 +367,7 @@ function RegisterForm() {
                 : t('auth.studentRole')}
           </button>
         </form>
+        )}
 
         {/* Divider */}
         <div className="relative flex py-1 items-center">
@@ -287,6 +386,14 @@ function RegisterForm() {
           companyName={role === 'employer' ? companyName : undefined}
           designation={role === 'employer' ? designation : undefined}
           onError={setErrorMessage}
+          onOtpRequired={({ challengeId, emailMasked, message }) => {
+            setErrorMessage('');
+            setOtpChallengeId(challengeId);
+            setOtpEmailMasked(emailMasked || '');
+            setOtpInfoMsg(
+              message || 'Enter the 6-digit verification code sent to your email.'
+            );
+          }}
           text="signup_with"
         />
 

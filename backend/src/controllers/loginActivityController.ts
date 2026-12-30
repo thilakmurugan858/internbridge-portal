@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { AuthRequest } from '../types';
 import { sendError, sendSuccess } from '../utils/apiResponse';
@@ -63,7 +64,12 @@ export const verifyLoginOtp = async (req: Request, res: Response): Promise<void>
     }
 
     const incomingHash = RecoveryCryptoService.hashOTP(String(otp).trim());
-    if (incomingHash !== challenge.otpHash) {
+    const incomingBuf = Buffer.from(incomingHash, 'utf8');
+    const storedBuf = Buffer.from(challenge.otpHash, 'utf8');
+    const isHashMatch =
+      incomingBuf.length === storedBuf.length && crypto.timingSafeEqual(incomingBuf, storedBuf);
+
+    if (!isHashMatch) {
       const updated = await LoginOtpChallenge.findOneAndUpdate(
         { _id: challenge._id, status: 'pending' },
         { $inc: { attemptsCount: 1 } },
@@ -72,6 +78,13 @@ export const verifyLoginOtp = async (req: Request, res: Response): Promise<void>
       const remaining = Math.max(0, (updated?.maxAttempts || 5) - (updated?.attemptsCount || 0));
       if (remaining === 0) {
         await LoginOtpChallenge.findByIdAndUpdate(challenge._id, { status: 'failed' });
+        if (challenge.loginActivityId) {
+          await LoginActivity.findByIdAndUpdate(challenge.loginActivityId, {
+            status: 'failed',
+            verificationStatus: 'failed',
+            failureReason: 'Maximum OTP attempts exceeded',
+          });
+        }
       }
       sendError(res, `Invalid verification code. ${remaining} attempt(s) remaining.`, 400);
       return;
@@ -180,6 +193,20 @@ export const resendLoginOtp = async (req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (challenge.expiresAt.getTime() < Date.now()) {
+      challenge.status = 'expired';
+      await challenge.save();
+      if (challenge.loginActivityId) {
+        await LoginActivity.findByIdAndUpdate(challenge.loginActivityId, {
+          status: 'failed',
+          verificationStatus: 'failed',
+          failureReason: 'OTP expired',
+        });
+      }
+      sendError(res, 'Verification code has expired. Please log in again.', 400);
+      return;
+    }
+
     if (challenge.resendCount >= MAX_RESENDS) {
       sendError(res, 'Maximum OTP resend limit reached. Please log in again.', 429);
       return;
@@ -199,13 +226,18 @@ export const resendLoginOtp = async (req: Request, res: Response): Promise<void>
     }
 
     const rawOtp = RecoveryCryptoService.generateOTP();
+    const deliveryResult = await EmailService.sendOTPEmail(user.email, rawOtp, user.name);
+    if (!deliveryResult.success) {
+      const deliveryFailure = EmailService.getDeliveryFailure(deliveryResult);
+      sendError(res, deliveryFailure.message, deliveryFailure.statusCode);
+      return;
+    }
+
     challenge.otpHash = RecoveryCryptoService.hashOTP(rawOtp);
     challenge.expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
     challenge.resendCount += 1;
     challenge.lastResendAt = new Date();
     await challenge.save();
-
-    await EmailService.sendOTPEmail(user.email, rawOtp, user.name);
 
     sendSuccess(
       res,

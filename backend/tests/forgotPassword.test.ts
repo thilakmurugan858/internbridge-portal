@@ -24,7 +24,7 @@ describe('Task 2: Forgot Password & Secure Account Recovery Suite', () => {
     const passwordHash = await AuthService.hashPassword('InitialPass123!');
     testUser = await User.create({
       name: 'Recovery Test User',
-      email: 'recovery.test@internbridge.dev',
+      email: 'recovery.test@gmail.com',
       username: 'recovery_test',
       passwordHash,
       role: 'student',
@@ -90,12 +90,12 @@ describe('Task 2: Forgot Password & Secure Account Recovery Suite', () => {
     let tempLoginToken = '';
 
     beforeAll(async () => {
-      const existing = await User.findOne({ email: 'recovery.test@internbridge.dev' });
+      const existing = await User.findOne({ email: 'recovery.test@gmail.com' });
       if (!existing) {
         const passwordHash = await AuthService.hashPassword('InitialPass123!');
         testUser = await User.create({
           name: 'Recovery Test User',
-          email: 'recovery.test@internbridge.dev',
+          email: 'recovery.test@gmail.com',
           username: 'recovery_test',
           passwordHash,
           role: 'student',

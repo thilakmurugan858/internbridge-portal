@@ -41,6 +41,17 @@ CLIENT_URL=http://localhost:3000
 ```
 *Note: If using MongoDB Atlas, replace `MONGODB_URI` with your connection string: `mongodb+srv://<user>:<password>@cluster.mongodb.net/internbridge`.*
 
+For local development, set `FIREBASE_PROJECT_ID` on the backend to the same
+Firebase project used by `NEXT_PUBLIC_FIREBASE_PROJECT_ID`. This enables
+cryptographic Firebase ID-token verification; Firebase revocation checks are
+available when service-account credentials are configured.
+
+For production, configure either `FIREBASE_SERVICE_ACCOUNT_JSON` or all three
+of `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`
+on the backend. Create/download a service-account key from Firebase Console →
+Project settings → Service accounts. Keep the key only in backend environment
+settings; never add it to frontend variables, source control, or chat messages.
+
 ### Frontend Environment
 Copy the example environment file in `frontend/`:
 ```bash
@@ -49,7 +60,16 @@ cp frontend/.env.example frontend/.env.local
 Default `frontend/.env.local` contents:
 ```ini
 NEXT_PUBLIC_API_URL=http://localhost:5000/api
+NEXT_PUBLIC_FIREBASE_API_KEY=
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+NEXT_PUBLIC_FIREBASE_APP_ID=
 ```
+Set the four Firebase client values from the Firebase web app configuration.
+For production, set `NEXT_PUBLIC_API_URL` to the deployed backend API base URL
+ending in `/api`; the localhost rewrite is development-only. Add the production
+Vercel hostname to Firebase Authentication's authorized domains to allow the
+Google sign-in popup.
 
 ---
 
